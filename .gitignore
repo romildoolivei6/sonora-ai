@@ -1,0 +1,17 @@
+.env
+*.keystore
+*.jks
+key.properties
+data/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.apk
+build/
+.dart_tool/
+.flutter-plugins*
+.gradle/
+local.properties
+.idea/
+*.iml

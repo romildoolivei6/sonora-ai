@@ -1,0 +1,24 @@
+# Sobe também o ACE-Step 1.5 em uma placa NVIDIA. Precisa do NVIDIA Container Toolkit.
+# O projeto ACE-Step não publica imagem oficial: esta é montada a partir do repositório dele.
+services:
+  sonora:
+    environment:
+      SONORA_ACESTEP_URL: http://acestep:8001
+
+  acestep:
+    build: ./docker/acestep
+    restart: unless-stopped
+    environment:
+      ACESTEP_API_HOST: 0.0.0.0
+      ACESTEP_CONFIG_PATH: ${ACESTEP_CONFIG_PATH:-acestep-v15-turbo}
+      ACESTEP_INIT_LLM: ${ACESTEP_INIT_LLM:-auto}
+      ACESTEP_OFFLOAD_TO_CPU: ${ACESTEP_OFFLOAD_TO_CPU:-false}
+      ACESTEP_CHECKPOINTS_DIR: /models
+    volumes: ["acestep-models:/models"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+
+volumes:
+  acestep-models:
