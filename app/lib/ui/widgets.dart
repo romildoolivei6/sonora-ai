@@ -9,6 +9,7 @@ import '../core/util.dart';
 import '../data/models.dart';
 import '../data/state.dart';
 import '../services/cover_art.dart';
+import 'player_ui.dart';
 import 'theme.dart';
 
 extension ContextTools on BuildContext {
@@ -275,8 +276,11 @@ class SubPage extends StatelessWidget {
     final list = ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: children);
     return Scaffold(
       appBar: AppBar(title: Text(title), actions: actions, leading: const BackIcon()),
-      body: SafeArea(top: false, bottom: bottom == null, child: onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list)),
-      bottomNavigationBar: bottom == null ? null : SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12), child: bottom)),
+      body: SafeArea(top: false, bottom: false, child: onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list)),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        const MiniPlayer(),
+        SafeArea(top: false, child: bottom == null ? const SizedBox(width: double.infinity) : Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12), child: SizedBox(width: double.infinity, child: bottom))),
+      ]),
     );
   }
 }

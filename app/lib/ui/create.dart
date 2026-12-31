@@ -116,13 +116,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     _ => _Bubble(m, onOpen: m.id == lastDraft ? () => context.push('/projeto/$id/letra') : null),
                   }),
               ])),
-        if (hasSong) SizedBox(height: 56, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-          Center(child: FilledButton.icon(key: const Key('gerar_musica'), style: FilledButton.styleFrom(minimumSize: const Size(64, 44), padding: const EdgeInsets.symmetric(horizontal: 16)), icon: const Icon(Icons.graphic_eq, size: 20), label: const Text('Gerar música'), onPressed: busy ? null : () => context.push('/projeto/$id/gerar'))),
-          for (final q in _quick.entries) Padding(padding: const EdgeInsets.only(left: 8), child: Center(child: ActionChip(label: Text(q.key), onPressed: busy ? null : () async {
+        if (hasSong) SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 6, 16, 2), child: Row(children: [
+          FilledButton.icon(key: const Key('gerar_musica'), style: FilledButton.styleFrom(minimumSize: const Size(64, 44), padding: const EdgeInsets.symmetric(horizontal: 16)), icon: const Icon(Icons.graphic_eq, size: 20), label: const Text('Gerar música'), onPressed: busy ? null : () => context.push('/projeto/$id/gerar')),
+          for (final q in _quick.entries) Padding(padding: const EdgeInsets.only(left: 8), child: ActionChip(label: Text(q.key), onPressed: busy ? null : () async {
             if (q.value != null) return _send(q.value);
             final g = await pickOne(context, title: 'Novo estilo', options: genres, selected: draft.genre, custom: 'Outro estilo');
             if (g != null) _send('Mude o estilo para $g e adapte a letra, o andamento e os instrumentos.');
-          }))),
+          })),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(child: TextField(key: const Key('mensagem'), controller: _text, minLines: 1, maxLines: 5, maxLength: 4000, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Peça uma música ou um ajuste', counterText: ''))),

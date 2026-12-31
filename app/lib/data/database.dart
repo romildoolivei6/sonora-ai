@@ -19,6 +19,7 @@ class AppDatabase {
   static Future<AppDatabase> open(String path, {DatabaseFactory? factory}) async {
     final db = await (factory ?? databaseFactory).openDatabase(path, options: OpenDatabaseOptions(
       version: 1,
+      singleInstance: factory == null,
       onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
       onCreate: (d, _) async {
         for (final sql in _schema) {

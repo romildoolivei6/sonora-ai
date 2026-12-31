@@ -156,7 +156,9 @@ void main() {
     await t.enterText(find.byKey(const Key('campo_title')), 'Novo título');
     await t.tap(find.byKey(const Key('genero')));
     await settle(t);
-    await t.tap(find.text('Samba').last);
+    await t.enterText(find.widgetWithText(TextField, 'Pesquisar'), 'sámba');
+    await settle(t);
+    await t.tap(find.widgetWithText(ListTile, 'Samba'));
     await settle(t);
     await t.scrollUntilVisible(find.text('Sem vocais'), 200, scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('Sem vocais'));

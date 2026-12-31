@@ -71,10 +71,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ])),
         ]))),
         if (_search) SliverPadding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 10), sliver: SliverToBoxAdapter(child: TextField(autofocus: true, onChanged: (v) => setState(() => _query = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Título, gênero ou trecho da letra')))),
-        SliverToBoxAdapter(child: SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 20), children: [
-          for (final f in _filters) Padding(padding: const EdgeInsets.only(right: 8), child: Center(child: ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)))),
+        SliverToBoxAdapter(child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [
+          for (final f in _filters) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f))),
         ]))),
-        if (playlists.isNotEmpty && !_search) SliverToBoxAdapter(child: SizedBox(height: 76, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(20, 8, 20, 4), children: [
+        if (playlists.isNotEmpty && !_search) SliverToBoxAdapter(child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(20, 8, 20, 4), child: Row(children: [
           for (final p in playlists) Padding(padding: const EdgeInsets.only(right: 10), child: Panel(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), onTap: () => context.push('/playlist/${p.id}'), child: Row(children: [
             Icon(Icons.queue_music, color: context.colors.primary), const SizedBox(width: 10),
             Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)), Text(plural(p.count, 'música', 'músicas'), style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant))]),

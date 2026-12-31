@@ -233,7 +233,8 @@ class ServerNotifier extends Notifier<ServerState> {
         state = state.copy(music: checks);
       }
     } on ApiError catch (e) {
-      if (identical(a, api)) state = state.copy(error: () => e.message);
+      // Sessão vencida não é falta de conexão: a tela já pede para entrar de novo.
+      if (identical(a, api) && e.status != 401) state = state.copy(error: () => e.message);
     } finally {
       if (identical(a, api)) state = state.copy(checking: false);
     }

@@ -15,7 +15,7 @@ ThemeData sonoraTheme(Brightness brightness, String accentName) {
   final accent = accentColors[accentName] ?? _violet;
   // Texto e ícones na cor de destaque precisam de contraste sobre o fundo claro ou escuro.
   final hsl = HSLColor.fromColor(accent);
-  final primary = dark ? accent : hsl.withLightness((hsl.lightness - 0.12).clamp(0.3, 0.52)).toColor();
+  final primary = dark ? accent : hsl.withSaturation(hsl.saturation * 0.82).withLightness((hsl.lightness - 0.09).clamp(0.3, 0.56)).toColor();
   final onAccent = primary.computeLuminance() > 0.36 ? const Color(0xFF14101F) : Colors.white;
   final bg = dark ? const Color(0xFF0D0D14) : const Color(0xFFF8F9FC);
   final surface = dark ? const Color(0xFF171720) : Colors.white;
