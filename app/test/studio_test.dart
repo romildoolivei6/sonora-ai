@@ -68,7 +68,8 @@ void main() {
     await boot.db.saveTask(const GenTask(id: 't', projectId: 'p', serverId: 's1', provider: 'ace_step', status: 'sending', request: draft, createdAt: 1));
     await studio().resume();
     final t = (await boot.db.task('t'))!;
-    expect((t.status, t.error), ('failed', contains('Nada foi cobrado')));
+    expect(t.status, 'failed');
+    expect(t.error, contains('Nada foi cobrado'));
     expect(server.calls, isNot(contains('POST /generations')));
   });
 

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sonora_ai/data/state.dart';
 import 'package:sonora_ai/main.dart' as app;
 import 'package:sonora_ai/services/native.dart';
+import 'package:sonora_ai/ui/song_ui.dart';
 
 const server = String.fromEnvironment('SERVIDOR', defaultValue: '10.0.2.2:8080');
 const engineWait = int.fromEnvironment('ESPERA_S', defaultValue: 90);
@@ -115,7 +116,7 @@ void main() {
 
     // Reprodução de verdade
     final player = ref.read(playerProvider), song = ref.read(songsProvider).first;
-    await tap(find.text(song.title).last);
+    await tap(find.byType(SongTile));
     await until(find.byKey(const Key('mini_player')));
     await wait(2500);
     expect(player.player.position.inMilliseconds, greaterThan(500), reason: 'o áudio precisa andar');

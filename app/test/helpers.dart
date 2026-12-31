@@ -123,8 +123,14 @@ class FakeServer {
     if (path == '/library') return json([for (final b in tasks.values) if (status == 'completed' && !deleted.contains('musica-${b['id']}')) _song(b)]);
     if (path.endsWith('/audio')) {
       out.contentLength = 4;
-      out.add([1, 2, if (!truncate) ...[3, 4]]);
-      return out.close().then((_) {}, onError: (_) {});
+      if (truncate) {
+        final s = await out.detachSocket();
+        s.add([1, 2]);
+        await s.flush();
+        return s.destroy();
+      }
+      out.add([1, 2, 3, 4]);
+      return out.close();
     }
     if (r.method == 'DELETE') {
       deleted.add(path.split('/').last);

@@ -79,7 +79,8 @@ final playerProvider = Provider((ref) => ref.watch(bootProvider).player);
 class Revision extends Notifier<int> {
   @override
   int build() {
-    ref.watch(dbProvider).onChange = () => state++;
+    final db = ref.watch(dbProvider)..onChange = () => state++;
+    ref.onDispose(() => db.onChange = null);
     return 0;
   }
 }
