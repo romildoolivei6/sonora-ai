@@ -363,9 +363,9 @@ class _ApproveScreenState extends ConsumerState<ApproveScreen> {
     _checkedFor = key;
     try {
       final r = await ref.read(studioProvider).api!.estimate(p.id, _c!);
-      if (mounted) setState(() => (_cost, _error) = (r, null));
+      if (mounted) setState(() { _cost = r; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => (_cost, _error) = (null, '$e'));
+      if (mounted) setState(() { _cost = null; _error = '$e'; });
     }
   }
 

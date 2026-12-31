@@ -38,7 +38,10 @@ class _ConnectFormState extends ConsumerState<ConnectForm> {
 
   Future<void> _run(Future<void> Function() job) async {
     FocusScope.of(context).unfocus();
-    setState(() => (_busy, _error) = (true, null));
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await job();
     } on ApiError catch (e) {

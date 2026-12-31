@@ -4,6 +4,7 @@ Servem para testar o contrato e as falhas. Não provam que os serviços reais ge
 """
 import asyncio
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -23,13 +24,13 @@ DRAFT = {"title": "Férias do TI", "description": "Funk bem-humorado", "language
 
 def reset():
     state.clear()
-    state.update(calls=[], polls=0, ready_after=1, ace_fail=False, ace_key="", eleven="ok", llm=None)
+    state.update(calls=[], polls=0, ready_after=int(os.environ.get("FAKE_POLLS", 1)), ace_fail=False, ace_key="", eleven="ok", llm=None)
 
 
 reset()
 _dir = Path(tempfile.mkdtemp())
 TONE = _dir / "tom.mp3"
-subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-b:a", "128k", str(TONE)], check=True)
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=440:beep_factor=4:duration={os.environ.get('FAKE_SECONDS', 5)}", "-b:a", "128k", str(TONE)], check=True)
 
 
 def bad(msg):

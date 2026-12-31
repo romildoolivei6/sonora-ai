@@ -90,13 +90,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             final g = await pickOne(context, title: 'Gênero', options: ['', ...genres], selected: _genre, label: (x) => x.isEmpty ? 'Todos os gêneros' : x);
             if (g == null || !context.mounted) return;
             final p = await pickOne(context, title: 'Data de criação', options: _periods.keys.toList(), selected: _period, label: (x) => _periods[x]!);
-            setState(() => (_genre, _period) = (g, p ?? _period));
+            setState(() {
+              _genre = g;
+              _period = p ?? _period;
+            });
           }),
           if (list.isNotEmpty) IconButton.filledTonal(tooltip: 'Tocar em ordem aleatória', icon: const Icon(Icons.shuffle), onPressed: () => guard(context, () => studio.play(list, shuffle: true))),
         ]))),
         if (list.isEmpty)
           SliverFillRemaining(hasScrollBody: false, child: refined && all.isNotEmpty
-              ? EmptyState(icon: Icons.search_off, title: 'Nada encontrado', text: 'Nenhuma música combina com estes filtros.', action: 'Limpar filtros', onAction: () => setState(() => (_filter, _query, _genre, _period, _search) = ('Todas', '', '', '', false)))
+              ? EmptyState(icon: Icons.search_off, title: 'Nada encontrado', text: 'Nenhuma música combina com estes filtros.', action: 'Limpar filtros', onAction: () => setState(() {
+                  _filter = 'Todas';
+                  _query = _genre = _period = '';
+                  _search = false;
+                }))
               : EmptyState(icon: Icons.library_music_outlined, title: 'Sua biblioteca começa aqui', text: 'As músicas que você criar ou importar aparecem nesta tela.', action: 'Criar música', onAction: () => context.go('/criar')))
         else
           SliverPadding(padding: const EdgeInsets.fromLTRB(16, 0, 8, 24), sliver: SliverList.builder(itemCount: list.length, itemBuilder: (_, i) => SongTile(list[i], key: ValueKey(list[i].id), queue: list))),

@@ -357,7 +357,10 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
   }
 
   Future<void> _check() async {
-    setState(() => (_checking, _error) = (true, null));
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
     try {
       _release = await _updater.check(ref.read(bootProvider).version);
     } on ApiError catch (e) {

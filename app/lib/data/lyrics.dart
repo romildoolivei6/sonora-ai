@@ -45,8 +45,8 @@ String numberedSection(String base, List<LyricSection> existing) {
 }
 
 /// Desfazer e refazer com agrupamento de digitação.
-class UndoHistory {
-  UndoHistory(String initial) : _items = [initial];
+class TextHistory {
+  TextHistory(String initial) : _items = [initial];
   final List<String> _items;
   var _at = 0;
   var _last = 0;

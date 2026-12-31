@@ -24,7 +24,7 @@ class LyricsScreen extends ConsumerStatefulWidget {
 
 class _LyricsScreenState extends ConsumerState<LyricsScreen> {
   final _text = TextEditingController(), _focus = FocusNode();
-  UndoHistory? _history;
+  TextHistory? _history;
   Timer? _save;
   var _organize = false, _busy = false, _saved = true;
   late final Studio _studio = ref.read(studioProvider);
@@ -35,7 +35,7 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
     _studio.db.project(widget.projectId).then((p) {
       if (!mounted || p == null) return;
       _text.text = p.draft.lyrics;
-      setState(() => _history = UndoHistory(p.draft.lyrics));
+      setState(() => _history = TextHistory(p.draft.lyrics));
     });
   }
 
@@ -260,7 +260,10 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   void initState() {
     super.initState();
     ref.read(dbProvider).song(widget.id).then((s) {
-      if (mounted) setState(() => (_song, _lines) = (s, sungLines(s?.lyrics ?? '')));
+      if (mounted) setState(() {
+        _song = s;
+        _lines = sungLines(s?.lyrics ?? '');
+      });
     });
   }
 

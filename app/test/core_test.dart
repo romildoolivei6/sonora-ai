@@ -51,7 +51,7 @@ void main() {
   });
 
   test('desfazer e refazer agrupam a digitação', () {
-    final h = UndoHistory('');
+    final h = TextHistory('');
     h.push('a', typing: true, now: 1000);
     h.push('ab', typing: true, now: 1200);
     h.push('ab c', typing: true, now: 5000);
