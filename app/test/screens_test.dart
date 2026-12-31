@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sonora_ai/app.dart';
 import 'package:sonora_ai/data/models.dart';
@@ -69,7 +70,7 @@ void main() {
     await t.pump(const Duration(seconds: 20));
   }
 
-  void go(WidgetTester t, String path) => t.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!.routeInformationProvider!.didPushRouteInformation(RouteInformation(uri: Uri.parse(path)));
+  void go(WidgetTester t, String path) => (t.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig! as GoRouter).go(path);
 
   for (final (name, size, text, theme) in [('pequeno', const Size(320, 640), 1.0, 'dark'), ('comum', const Size(384, 832), 1.0, 'light'), ('letra grande', const Size(384, 832), 1.6, 'dark'), ('deitado', const Size(832, 384), 1.0, 'light')]) {
     testWidgets('todas as telas cabem: $name', (t) async {
