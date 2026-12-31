@@ -110,7 +110,7 @@ jobs:
           working-directory: app
           script: bash ../scripts/teste-aparelho.sh
       - if: always()
-        run: tail -40 /tmp/backend.log /tmp/fakes.log
+        run: for f in /tmp/backend.log /tmp/fakes.log; do echo "== $f"; tail -n 60 $f; done
       - name: Guardar as telas
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }

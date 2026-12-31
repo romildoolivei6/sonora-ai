@@ -10,7 +10,6 @@ import '../core/util.dart';
 import '../data/lyrics.dart';
 import '../data/models.dart';
 import '../data/state.dart';
-import 'theme.dart';
 import 'widgets.dart';
 
 const _maxLyrics = 6000;
@@ -260,7 +259,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   void initState() {
     super.initState();
     ref.read(dbProvider).song(widget.id).then((s) {
-      if (mounted) setState(() {
+      if (!mounted) return;
+      setState(() {
         _song = s;
         _lines = sungLines(s?.lyrics ?? '');
       });

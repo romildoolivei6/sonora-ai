@@ -282,7 +282,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         if (f == null) return;
         final n = await studio.restore(f.path);
         await File(f.path).delete();
-        if (context.mounted) context.toast(n == 0 ? 'Tudo o que está no backup já existe aqui' : '${plural(n, 'item restaurado', 'itens restaurados')}');
+        if (context.mounted) context.toast(n == 0 ? 'Tudo o que está no backup já existe aqui' : plural(n, 'item restaurado', 'itens restaurados'));
       })),
     ]);
   }
