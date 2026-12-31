@@ -1,0 +1,23 @@
+name: Sonora AI
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Modelo do projeto Android
+        run: |
+          flutter create --platforms android --org com.sonoraai --project-name sonora_ai /tmp/modelo > /dev/null
+          cd /tmp/modelo && for f in $(git -C /tmp/modelo ls-files 2>/dev/null || find android pubspec.yaml -type f \( -name '*.kts' -o -name '*.properties' -o -name pubspec.yaml -o -name .gitignore \)); do echo "=== $f"; cat "$f"; done
+      - run: flutter pub get
+      - run: cat pubspec.lock
+      - run: flutter analyze
