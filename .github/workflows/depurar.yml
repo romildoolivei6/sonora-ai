@@ -25,6 +25,7 @@ jobs:
           id=$(docker create termux/termux-docker:aarch64); mkdir /tmp/raiz; sudo docker export $id | sudo tar x -C /tmp/raiz; ls -la /tmp/raiz /tmp/raiz/system /tmp/raiz/system/bin | head -60
           sudo cp -a /tmp/raiz/data/data/com.termux/files/usr/opt/aosp /system; sudo chmod -R a+rX /system; ls /system; ls -laL /system/bin/linker64
           cd /tmp/o; chmod 755 server; curl -fsSL -o g.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf
-          roda() { echo "=== $*"; timeout 40 ./server -m g.gguf -t 4 -c 3072 -np 1 -b 256 --port 8099 "$@" > l.txt 2>&1 & p=$!; for i in $(seq 35); do curl -fs localhost:8099/health > /dev/null && { echo ABRIU; break; }; kill -0 $p 2>/dev/null || break; sleep 1; done; kill $p 2>/dev/null; wait $p; tail -3 l.txt | cut -c1-200; }
-          roda --no-repack || true; roda || true; roda --no-repack --no-warmup || true; roda --no-repack --no-mmap || true; roda --no-repack -t 1 || true
-          gdb -batch -ex "handle SIGBUS SIGPIPE nostop" -ex run -ex "info registers sp pc x0 x1 x2" -ex "bt 25" -ex "x/6i \$pc" -ex "info threads" --args ./server -m g.gguf -t 4 -c 3072 -np 1 -b 256 --port 8099 --no-repack 2>&1 | tail -60 | cut -c1-260
+          echo "=== gdb"
+          (sleep 25; for i in 1 2 3; do curl -s -m 5 localhost:8099/health; sleep 2; done) &
+          timeout -k 5 120 gdb -batch -ex "handle SIGBUS SIGPIPE nostop" -ex run -ex "info registers sp pc lr x0 x1 x2 x8 x9" -ex "bt 30" -ex "x/8i \$pc-16" -ex "info proc mappings" --args ./server -m g.gguf -t 4 -c 3072 -np 1 -b 256 --port 8099 --no-repack > g.txt 2>&1 || true
+          grep -n "SIGSEGV" -A75 g.txt | cut -c1-330
