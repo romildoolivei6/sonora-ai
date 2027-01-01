@@ -139,7 +139,7 @@ void main() {
 
     // Segundo plano: o script do emulador vai para a tela inicial, confere a reprodução e o aviso, pausa pelo sistema e volta.
     if (scripted) {
-      final life = WidgetsBinding.instance, project = ref.read(projectsProvider).value!.first;
+      final life = WidgetsBinding.instance, project = (await ref.read(dbProvider).projects()).first;
       await player.seek(Duration.zero);
       await player.play();
       await ref.read(studioProvider).submit(project.id, project.draft, ref.read(chosenProvider('music'))!);
