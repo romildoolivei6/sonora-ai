@@ -87,7 +87,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (music != null && !w.downloading && need > 0) ...[
           FilledButton(key: const Key('baixar'), onPressed: space ? () => studio.download(chosen) : null, child: Text('${w.downloadError == null ? 'Baixar' : 'Continuar'} (${formatBytes(need)})')), const SizedBox(height: 4),
-          Text('Use o Wi-Fi.', textAlign: TextAlign.center, style: muted),
+          if (!desktop) Text('Use o Wi-Fi.', textAlign: TextAlign.center, style: muted),
         ],
         if (w.downloading || (music != null && need == 0)) FilledButton(key: const Key('entrar'), onPressed: _enter, child: Text(need == 0 ? 'Começar' : 'Ir para a conversa enquanto baixa')),
         if (!w.downloading && need > 0 || music == null) TextButton(key: const Key('depois'), onPressed: _enter, child: const Text('Agora não')),

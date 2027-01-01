@@ -90,6 +90,8 @@ jobs:
       - name: Vulkan por software, para testar o caminho da placa de vídeo
         shell: pwsh
         run: ./scripts/vulkan-windows.ps1 -SoTeste
+      - name: Placa de som virtual, para testar o player
+        uses: LABSN/sound-ci-helpers@v1
       - name: Fluxo completo com os modelos de verdade
         shell: pwsh
         working-directory: app
