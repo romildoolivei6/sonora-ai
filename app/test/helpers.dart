@@ -55,6 +55,7 @@ ProviderContainer containerFor(Boot b) => ProviderContainer(retry: (_, _) => nul
 
 /// Cria o modelo no disco com o tamanho certo, sem gastar espaço de verdade.
 void fakeModel(Boot b, String id) {
+  b.downloader.dir.createSync(recursive: true);
   for (final f in modelById(id)!.files) {
     b.downloader.file(f).openSync(mode: FileMode.write)
       ..truncateSync(f.size)
@@ -98,7 +99,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
     def do_POST(self):
-        corpo = self.rfile.read(int(self.headers.get("content-length") or 0)) if self.headers.get("content-length") else b""
+        if self.headers.get("transfer-encoding") == "chunked":
+            while True:
+                n = int(self.rfile.readline(), 16); self.rfile.read(n + 2)
+                if n == 0: break
         certo = self.headers["authorization"] == "Bearer " + os.environ["LLAMA_API_KEY"]
         self.send_response(200 if certo else 401); self.end_headers()
         if certo:

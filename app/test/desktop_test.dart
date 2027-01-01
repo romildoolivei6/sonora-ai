@@ -155,7 +155,7 @@ void main() {
 
   test('mudar a pasta dos modelos leva os arquivos', () async {
     final (_, s) = await start(models: []);
-    File('${s.downloader.dir.path}/a.gguf').writeAsStringSync('modelo');
+    File('${(s.downloader.dir..createSync(recursive: true)).path}/a.gguf').writeAsStringSync('modelo');
     final to = Directory.systemTemp.createTempSync('nova'), from = s.downloader.dir;
     await s.moveModels(to.path);
     expect(File('${to.path}/a.gguf').readAsStringSync(), 'modelo');
