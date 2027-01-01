@@ -136,7 +136,9 @@ void main() {
     await shot('10-baixada');
     debugPrint('SONORA_COMPARTILHAR');
     await tap('compartilhar');
-    await wait(7000);
+    await until(() => life.lifecycleState != AppLifecycleState.resumed, 'menu de compartilhar abrir');
+    await until(() => life.lifecycleState == AppLifecycleState.resumed, 'voltar do compartilhar', s: 90);
+    await wait(1500);
 
     // Letra pronta colada
     await tap('nova_musica');

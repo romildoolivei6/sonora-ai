@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0
+
+- A IA roda dentro do celular: música, voz e letra, sem internet depois do download
+- Uma tela só, de conversa: conte a ideia ou cole a letra, e a música aparece com ouvir, baixar e compartilhar
+- Lista de modelos com recomendação automática para o aparelho
+- Previsão de tempo que aprende a velocidade do celular
+- Saem servidor, contas, chaves de API, serviços pagos, playlists, favoritos e backup
+- Instala por cima da 1.0.0 e mantém músicas e conversas
+- Passa a exigir processador ARM de 64 bits
+
 ## 1.0.0
 
 Primeira versão.

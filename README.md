@@ -1,64 +1,54 @@
 # Sonora AI
 
-Estúdio musical com inteligência artificial para Android. Você conta a ideia, o assistente escreve a letra, você aprova, e um motor musical gera a música completa. Também dá para escrever a letra à mão e controlar gênero, voz, instrumentos, andamento e tom.
+Aplicativo Android em português que cria músicas cantadas **dentro do próprio celular**. Você conversa: conta a ideia ou cola uma letra pronta, confere e toca em gerar. A música aparece na conversa, com os botões de ouvir, baixar e compartilhar.
 
-São duas peças:
+Não tem conta, servidor, chave de API, assinatura nem anúncio. A internet só é usada para baixar os modelos, uma vez, e para procurar atualizações quando você pede.
 
-- **`app/`**: o aplicativo Android, em Flutter.
-- **`backend/`**: o servidor, em FastAPI. Guarda as chaves dos provedores, fala com os motores e organiza a fila de geração. Você instala no seu computador ou em um servidor na internet.
+## O que o celular precisa ter
 
-Sem servidor, o aplicativo funciona para escrever letras, organizar projetos e ouvir músicas do aparelho. Gerar músicas exige o servidor com pelo menos um motor configurado.
+| Item | Mínimo | Confortável |
+|---|---|---|
+| Android | 10 | 12 ou mais novo |
+| Processador | ARM de 64 bits com `dotprod` e `fp16` (a maioria dos lançados desde 2019) | com `i8mm` (a maioria dos topos de linha desde 2022) |
+| Memória | 4 GB, no limite | 8 GB |
+| Espaço | 3,5 GB | 7 GB |
 
-## Começar
+Ao abrir, o aplicativo lê esses dados e recomenda a melhor combinação. A lista completa está em [docs/MODELOS.md](docs/MODELOS.md).
 
-1. **Instale o APK** no celular (Android 10 ou mais novo).
-2. **Suba o servidor**, com Docker instalado:
-   - Linux: `bash scripts/iniciar.sh`
-   - Windows: clique com o botão direito em `scripts/iniciar.ps1` e escolha Executar com o PowerShell.
-3. O script mostra o **endereço** e o **código de instalação**. Digite os dois no aplicativo.
-4. Em **Ajustes > Inteligência artificial**, configure um provedor de letras e um motor musical.
+## Como funciona
 
-| Manual | Para quê |
+| Parte | Tecnologia |
 |---|---|
-| [Instalação do servidor](docs/INSTALACAO-SERVIDOR.md) | Windows, Linux, Docker, HTTPS, backup e atualização |
-| [Motores musicais](docs/MOTORES.md) | ACE-Step 1.5 e Eleven Music |
-| [Credenciais](docs/CREDENCIAIS.md) | Chaves de API, chave de assinatura e o que nunca publicar |
-| [API do servidor](docs/API.md) | Endpoints |
-| [Funcionalidades](docs/FUNCIONALIDADES.md) | O que está pronto e o que está pendente |
-| [Relatório de testes](docs/TESTES.md) | O que foi testado, onde e como |
-| [Licenças](docs/LICENCAS.md) | Dependências, motores e fontes |
+| Aplicativo | Flutter, com Kotlin para o serviço em segundo plano |
+| Música e voz | [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5), pelo [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) |
+| Letras | Gemma 4 E2B ou Qwen 3.5 2B, pelo [llama.cpp](https://github.com/ggml-org/llama.cpp) |
 
-## Desenvolvimento
+Os dois motores são programas em C++ dentro do APK, executados como processos separados. Se um deles falhar, o aplicativo continua aberto e explica o que houve. O andamento mostrado vem das mensagens do próprio motor.
 
-```bash
-# Servidor
-cd backend
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-pytest
-uvicorn sonora.main:app --port 8080
-
-# Aplicativo
-cd app
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --release
+```
+app/lib/ai/        modelos, escolha por aparelho, download, motores e entendimento do pedido
+app/lib/data/      banco local e estado
+app/lib/ui/        conversa, cartão da música, modelos e menu
+app/android/       leitura do aparelho, Downloads, compartilhar e serviço em segundo plano
+scripts/           compilação dos motores e teste no emulador
 ```
 
-Sem `app/android/key.properties`, o APK de release sai sem assinatura. Veja [Credenciais](docs/CREDENCIAIS.md).
+## Compilar
 
-### Onde fica cada coisa
+```bash
+export ANDROID_NDK=/caminho/do/ndk
+bash scripts/compilar-motores.sh arm64-v8a
+cd app && flutter pub get && flutter test
+flutter build apk --release --target-platform android-arm64
+```
 
-| Caminho | Conteúdo |
-|---|---|
-| `app/lib/data` | Modelos, banco local, cliente do servidor e regras do estúdio (`state.dart`) |
-| `app/lib/services` | Player, capas desenhadas, espectro, atualização e ponte com o Android |
-| `app/lib/ui` | Telas |
-| `app/android/.../music` | Kotlin: arquivos, compartilhamento, análise do áudio e aviso em segundo plano |
-| `backend/sonora/providers` | Um arquivo por tipo de provedor. Novos provedores herdam de `base.py` |
-| `backend/sonora/runner.py` | Fila de geração, retomada e proteção contra cobrança dupla |
+Sem `app/android/key.properties`, o APK sai sem assinatura. A chave fica fora do repositório e precisa ser sempre a mesma para que uma versão instale por cima da outra.
 
-### Adicionar um motor musical
+## Documentação
 
-Crie uma classe que herde de `MusicGenerationProvider`, declare em `capabilities()` o que o motor aceita e registre em `providers/__init__.py`. O aplicativo lê essa declaração: parâmetros não aceitos aparecem desligados, com o motivo.
+- [Modelos e tempos](docs/MODELOS.md)
+- [O que foi testado, e o que não foi](docs/TESTES.md)
+- [Licenças](docs/LICENCAS.md)
+- [Histórico de versões](CHANGELOG.md)
+
+A versão 1, que usava um servidor próprio, está no histórico do Git até o commit `d1283a3`.

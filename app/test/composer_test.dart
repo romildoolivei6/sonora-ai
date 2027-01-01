@@ -87,7 +87,7 @@ void main() {
     expect(music(1900), isNull);
     expect(music(3700), 'ace-q4');
     expect(music(5600), 'ace-q4');
-    expect(music(7600), 'ace-q6');
+    expect(music(7600), 'ace-q4');
     expect(music(11500), 'ace-q8');
     expect(music(7600, 0), isNull);
     expect((words(3700), words(5600), words(7600)), ('qwen-2b', 'gemma-e2b', 'gemma-e2b'));

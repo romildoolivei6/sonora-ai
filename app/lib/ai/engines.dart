@@ -29,7 +29,7 @@ class ProgressReader {
   final int seconds;
 
   /// Parte do tempo total gasta na criação, medida em ARM. O resto é a montagem do áudio.
-  static const _createShare = 0.5;
+  static const _createShare = 0.38;
   Progress? read(String line) {
     final step = RegExp(r'\[DiT\] Step (\d+)/(\d+)').firstMatch(line);
     if (step != null) {
@@ -53,9 +53,7 @@ class MusicEngine {
     _cancelled = false;
     final req = File('${work.path}/musica.json')..writeAsStringSync(jsonEncode(request));
     final reader = ProgressReader(request['duration'] as int), tail = <String>[];
-    // Blocos menores usam menos memória e demoram um pouco mais.
-    final chunk = device.ramMb < 5200 ? 256 : 384;
-    final p = _p = await Process.start('${device.libDir}/libace_v${device.level}.so', ['--models', models.path, '--request', req.path, '--vae-chunk', '$chunk', '--vae-overlap', '24'],
+    final p = _p = await Process.start('${device.libDir}/libace_v${device.level}.so', ['--models', models.path, '--request', req.path, '--vae-chunk', '384', '--vae-overlap', '24'],
         workingDirectory: work.path, environment: {'ACE_THREADS': '${device.threads}', 'TMPDIR': work.path, 'HOME': work.path});
     try {
       p.stdout.drain<void>();

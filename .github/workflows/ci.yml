@@ -115,14 +115,43 @@ jobs:
         run: |
           pip install -q faster-whisper && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
           python3 - <<'P'
-          import glob, subprocess
+          import glob, numpy, subprocess
           from faster_whisper import WhisperModel
           m = WhisperModel("small", compute_type="int8")
           for f in glob.glob("app/build/telas/*.mp3"):
               r = subprocess.run(["ffmpeg", "-hide_banner", "-i", f, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
               print("==", f, [x.strip() for x in r.splitlines() if "I:" in x or "Duration" in x or "title" in x][-3:])
-              s, i = m.transcribe(f); print(i.language, round(i.language_probability, 2), " / ".join(x.text.strip() for x in s))
+              pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True).stdout
+              s, i = m.transcribe(numpy.frombuffer(pcm, "float32")); print(i.language, round(i.language_probability, 2), " / ".join(x.text.strip() for x in s))
           P
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "telas-${{ matrix.api }}", path: app/build/telas, retention-days: 5 }
+
+  arm:
+    needs: motores
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/android/app/src/main/jniLibs/arm64-v8a
+          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          fail-on-cache-miss: true
+      - run: bash scripts/teste-arm.sh app/android/app/src/main/jniLibs/arm64-v8a
+
+  # Deixa a última compilação em um ramo próprio. O APK daqui não tem assinatura: serve para conferir, não para instalar.
+  compilacao:
+    needs: [apk, app, aparelho]
+    if: always() && needs.apk.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/tudo }
+      - run: |
+          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao && cp /tmp/tudo/apks/arm64-sem-assinatura.apk /tmp/tudo/apks/pubspec.lock . && cp -r /tmp/tudo/telas-* . 2>/dev/null || true
+          echo "${{ github.sha }}" > commit.txt && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Compilação de ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" compilacao

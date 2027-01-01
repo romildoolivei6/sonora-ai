@@ -35,11 +35,11 @@ const musicParts = [
 ];
 
 const aiModels = [
-  AiModel(id: 'ace-q4', kind: ModelKind.music, name: 'ACE-Step 1.5 Leve', about: 'Canta e toca. O que menos pesa no celular.', memoryMb: 1900, quality: 1,
+  AiModel(id: 'ace-q4', kind: ModelKind.music, name: 'ACE-Step 1.5 Leve', about: 'Canta e toca. É o mais rápido e o que menos pesa.', memoryMb: 1900, quality: 1,
       files: [ModelFile('acestep-v15-turbo-Q4_K_M.gguf', _ace, 1445710272, '55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e'), ...musicParts]),
-  AiModel(id: 'ace-q6', kind: ModelKind.music, name: 'ACE-Step 1.5 Equilibrado', about: 'Mais fiel ao modelo original, no mesmo tempo.', memoryMb: 2400, quality: 2,
+  AiModel(id: 'ace-q6', kind: ModelKind.music, name: 'ACE-Step 1.5 Equilibrado', about: 'Um pouco mais fiel ao modelo original, mas demora cerca de 30% a mais.', memoryMb: 2400, quality: 2, slow: true,
       files: [ModelFile('acestep-v15-turbo-Q6_K.gguf', _ace, 1970472064, '693fc82977d9af2b5569238e363c11ae9b055d464f036d51127fba4eab016693'), ...musicParts]),
-  AiModel(id: 'ace-q8', kind: ModelKind.music, name: 'ACE-Step 1.5 Alta', about: 'Quase igual ao original. Para celulares com 12 GB ou mais.', memoryMb: 3300, quality: 3,
+  AiModel(id: 'ace-q8', kind: ModelKind.music, name: 'ACE-Step 1.5 Alta', about: 'Quase igual ao original, no mesmo tempo do Leve. Para celulares com 12 GB ou mais.', memoryMb: 3300, quality: 3,
       files: [ModelFile('acestep-v15-turbo-Q8_0.gguf', _ace, 2549528000, '288f708a61cfc241013a98a62f98ba331f83fe34d0d3559acdd9b0f6a2f7cd6b'), ...musicParts]),
   AiModel(id: 'ace-xl-q4', kind: ModelKind.music, name: 'ACE-Step 1.5 XL', about: 'Modelo duas vezes maior e bem mais lento. Para celulares com 16 GB.', memoryMb: 3900, quality: 4, slow: true,
       files: [ModelFile('acestep-v15-xl-turbo-Q4_K_M.gguf', _ace, 2989922688, '475e60e8644b1f91eebc0cd25f24c060bed06e64a862b4e60ffafe634c740478'), ...musicParts]),

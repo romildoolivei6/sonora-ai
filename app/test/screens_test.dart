@@ -138,7 +138,7 @@ void main() {
   testWidgets('recomenda conforme o celular e explica quando não dá', (t) async {
     final (b, _) = await seeded(t, settings: {}, models: false);
     await open(t, b, const Size(412, 915));
-    expect(find.textContaining('Equilibrado'), findsOneWidget);
+    expect(find.textContaining('Leve'), findsOneWidget);
     expect(find.textContaining('Gemma 4'), findsOneWidget);
     await t.ensureVisible(find.byType(Switch));
     await t.tap(find.byType(Switch));

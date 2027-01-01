@@ -299,11 +299,11 @@ class Studio extends Notifier<Work> {
 
   // --- geração ---
   /// Previsão para este celular. Depois da primeira música, usa a velocidade medida nele.
-  int estimateSeconds(Draft d) => (_predicted(durationOf(d)) * (double.tryParse(ref.read(settingsProvider)['speed'] ?? '') ?? 1.35)).round();
+  int estimateSeconds(Draft d) => (_predicted(durationOf(d)) * (double.tryParse(ref.read(settingsProvider)['speed'] ?? '') ?? 1.6)).round();
   bool get calibrated => ref.read(settingsProvider)['speed'] != null;
 
   /// Segundos em 4 núcleos ARM de servidor, medidos com o modelo Leve.
-  static double _predicted(int secs) => 26 + secs * 4.0;
+  static double _predicted(int secs) => 28 + secs * 5.1;
 
   Future<void> generate(String id, Draft d) async {
     final model = active(ModelKind.music);
