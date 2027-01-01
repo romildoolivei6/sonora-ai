@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -63,7 +64,7 @@ void main() {
 
     // Modelos menores que os recomendados, para o teste caber no tempo
     final clock = Stopwatch()..start();
-    unawaitedDownload(studio);
+    unawaited(studio.download([for (final m in ['ace-q4', 'gemma-e2b', 'lm-17b']) modelById(m)!]));
     await until(() => ref.read(studioProvider).got.values.any((n) => n > 40 << 20), 'download começar', s: 180);
     await shot('02-baixando');
     await key('entrar');
@@ -149,8 +150,8 @@ void main() {
     File(studio.paths.audio(planned.file!)).copySync('$shots\\musica-arranjador.wav');
 
     // Cancelar encerra o motor
-    await key('gerar');
-    await until(() => ref.read(studioProvider).progress.fraction > 0.05, 'nova geração', s: 300);
+    unawaited(studio.generate(id, (await studio.db.project(id))!.draft));
+    await until(() => ref.read(studioProvider).generating != null && ref.read(studioProvider).progress.fraction > 0.05, 'nova geração', s: 300);
     await key('cancelar');
     await until(() => !ref.read(studioProvider).busy, 'cancelamento', s: 20);
     expect((await Process.run('tasklist', [])).stdout.toString(), isNot(contains('ace-synth')));
@@ -179,5 +180,3 @@ void main() {
     expect(errors, isEmpty);
   });
 }
-
-void unawaitedDownload(Studio s) => s.download([for (final m in ['ace-q4', 'gemma-e2b', 'lm-17b']) modelById(m)!]);
