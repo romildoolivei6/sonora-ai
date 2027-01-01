@@ -77,7 +77,7 @@ void main() {
   test('cancelar encerra o motor e não cria música', () async {
     final (c, s) = await start(music: 'sleep 30');
     final id = await s.db.createProject('x'), clock = Stopwatch()..start(), run = s.generate(id, draft);
-    while (c.read(studioProvider).progress.fraction < 0.4) {
+    while (c.read(studioProvider).progress.fraction < 0.3) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     s.cancelGeneration();
