@@ -89,6 +89,12 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Motores de IA, compilados por scripts/compilar-motores-windows.ps1
+set(SONORA_ENGINES "${CMAKE_CURRENT_SOURCE_DIR}/../../motores-windows/")
+if(EXISTS "${SONORA_ENGINES}")
+  install(DIRECTORY "${SONORA_ENGINES}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}/motores" COMPONENT Runtime)
+endif()
+
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

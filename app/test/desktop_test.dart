@@ -68,7 +68,8 @@ void main() {
       String? best(int vram, [ModelKind k = ModelKind.music]) => device(ramMb: 16000).using(gpu: Gpu('v', 'x', vram)).best(k)?.id;
       expect((best(3000), best(4096), best(6144), best(8192)), ('ace-q4', 'ace-q8', 'ace-xl-q4', 'ace-xl-q8'));
       expect(device(ramMb: 7900).best(ModelKind.music)!.id, 'ace-q8', reason: 'no processador, sem os lentos');
-      expect(device(ramMb: 16000).best(ModelKind.lyrics)!.id, 'gemma-12b');
+      expect(device(ramMb: 16000).best(ModelKind.lyrics)!.id, 'gemma-e4b');
+      expect(device(ramMb: 32000).using(gpu: const Gpu('v', 'x', 12288)).best(ModelKind.lyrics)!.id, 'gemma-12b');
       expect(device(ramMb: 7900).best(ModelKind.lyrics)!.id, 'gemma-e2b');
     });
 

@@ -52,3 +52,80 @@ jobs:
         run: ./scripts/vulkan-windows.ps1 -SoTeste
       - shell: bash
         run: bash scripts/teste-motores-windows.sh
+
+  windows:
+    needs: [motores, app]
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: motores-windows
+          key: motores-windows-${{ hashFiles('scripts/compilar-motores-windows.ps1', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
+          fail-on-cache-miss: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: pwsh
+        run: ./scripts/preparar-motores.ps1
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter build windows --release
+        working-directory: app
+      - name: Instalador e versão portátil
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $r = "$PWD\app\build\windows\x64\runner\Release"; Copy-Item "$env:CRT\*.dll" $r -Force
+          $v = ((Get-Content app/pubspec.yaml | Select-String '^version: ') -replace 'version: ', '' -split '\+')[0]; New-Item -ItemType Directory -Force /tmp/saida | Out-Null; $s = (Resolve-Path /tmp/saida).Path
+          if (!(Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Select-Object -Last 1; $env:Path += ';C:\Program Files (x86)\Inno Setup 6' }
+          iscc /Q "/DVersao=$v" "/DPasta=$r" "/DSaida=$s" scripts\instalador.iss; if ($LASTEXITCODE) { exit 1 }
+          Set-Content "$r\LEIA-ME.txt" "Abra SonoraAI.exe. Esta versão não precisa ser instalada.`r`nMúsicas, conversas e modelos ficam em %LOCALAPPDATA%\Sonora AI." -Encoding utf8BOM
+          7z a -tzip -mx=9 "$s\SonoraAI-$v-portatil.zip" "$r\*" | Select-Object -Last 2; Get-ChildItem $s, $r, "$r\motores\musica", "$r\motores\letras" | Select-Object Name, Length | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: /tmp/saida, retention-days: 5, compression-level: 0 }
+      - name: Instalar, abrir, atualizar e desinstalar
+        shell: pwsh
+        run: ./scripts/teste-windows.ps1
+      - name: Vulkan por software, para testar o caminho da placa de vídeo
+        shell: pwsh
+        run: ./scripts/vulkan-windows.ps1 -SoTeste
+      - name: Fluxo completo com os modelos de verdade
+        shell: pwsh
+        working-directory: app
+        run: |
+          $d = 'D:\Músicas do João'; New-Item -ItemType Directory -Force $d | Out-Null; $env:SONORA_DADOS = $d
+          flutter test integration_test/windows_test.dart -d windows "--dart-define=TELAS=$PWD\build\telas" --reporter expanded
+      - name: Ouvir o que foi cantado
+        if: always()
+        shell: bash
+        run: |
+          which ffmpeg || choco install ffmpeg -y --no-progress | tail -1; pip install -q faster-whisper numpy
+          cat > /tmp/o.py <<'P'
+          import glob, numpy, subprocess, sys
+          sys.stdout.reconfigure(encoding="utf-8")
+          from faster_whisper import WhisperModel
+          m = WhisperModel("small", compute_type="int8")
+          for f in sorted(glob.glob("app/build/telas/musica*")):
+              r = subprocess.run(["ffmpeg", "-hide_banner", "-i", f, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
+              pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True).stdout
+              s, i = m.transcribe(numpy.frombuffer(pcm, "float32")); print("OUVIDO", f.split("musica")[-1], [x.strip() for x in r.splitlines() if "I:" in x][-1:], i.language, " / ".join(x.text.strip() for x in s))
+          P
+          python /tmp/o.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: telas-windows, path: app/build/telas, retention-days: 5 }
+
+  # Deixa a última compilação em um ramo próprio, para conferir.
+  compilacao:
+    needs: windows
+    if: always() && needs.windows.result != 'skipped' && needs.windows.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/tudo }
+      - run: |
+          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao-windows && cp /tmp/tudo/windows/* . && cp -r /tmp/tudo/telas-windows . 2>/dev/null || true
+          echo "${{ github.sha }}" > commit.txt; ls -la; git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Compilação para Windows de ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" compilacao-windows
