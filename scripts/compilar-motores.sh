@@ -6,16 +6,7 @@ ACE=dea01b490beb0a58dfd6d4b8d37bfb8392236176
 LLAMA=${LLAMA_COMMIT:-$(cat "$(dirname "$0")/llama-commit.txt")}
 raiz=$(cd "$(dirname "$0")/.." && pwd); w=${WORK:-/tmp/motores}; mkdir -p "$w"
 [ -d "$w/ace" ] || { git clone -q https://github.com/ServeurpersoCom/acestep.cpp "$w/ace"; git -C "$w/ace" checkout -q $ACE; git -C "$w/ace" submodule update -q --init --depth 1
-  python3 - "$w/ace/src" <<'P'
-import pathlib, sys
-src = pathlib.Path(sys.argv[1])
-def patch(name, old, new):
-    p = src / name; s = p.read_text(); assert s.count(old) == 1, (name, old); p.write_text(s.replace(old, new))
-# Número de núcleos escolhido pelo aplicativo
-patch("backend.h", "int n = (int) std::thread::hardware_concurrency() / 2;", 'const char * e = getenv("ACE_THREADS");\n    if (e && atoi(e) > 0) {\n        return atoi(e);\n    }\n    int n = (int) std::thread::hardware_concurrency() / 2;')
-# Andamento da montagem do áudio, bloco a bloco
-patch("vae.h", "        // Determine upsample factor from first tile\n", '        fprintf(stderr, "[VAE] Tile %d/%d\\n", i + 1, num_steps);\n\n        // Determine upsample factor from first tile\n')
-P
+  python3 "$raiz/scripts/ajustar-ace.py" "$w/ace/src"
 }
 [ -d "$w/llama" ] || { git init -q "$w/llama"; git -C "$w/llama" fetch -q --depth 1 https://github.com/ggml-org/llama.cpp $LLAMA; git -C "$w/llama" checkout -q FETCH_HEAD; }
 
