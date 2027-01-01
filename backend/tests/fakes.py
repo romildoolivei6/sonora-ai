@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 app = FastAPI()
 state: dict = {}
 DRAFT = {"title": "Férias do TI", "description": "Funk bem-humorado", "language": "pt", "genre": "Funk brasileiro", "mood": "Engraçado",
-         "lyrics": "[Verso 1]\nO chamado tocou, eu já fui embora\n[Refrão]\nFérias do TI, reinicia agora", "vocals": ["Voz masculina"],
+         "lyrics": "[Verso 1]\nO chamado tocou, eu já fui embora\nDesliguei o crachá, tô de férias agora\n\n[Refrão]\nReinicia aí, reinicia aí\nO analista de TI já não tá mais aqui", "vocals": ["Voz masculina"],
          "instruments": ["Percussão"], "bpm": 130, "key": "A minor", "style_prompt": "baile funk, comedic", "duration_s": 60}
 
 
@@ -142,6 +142,8 @@ async def music(request: Request):
 # --- assistentes ---
 def answer(body):
     state["calls"].append(("llm", body))
+    if isinstance(state["llm"], list):
+        return state["llm"].pop(0)
     return state["llm"] if state["llm"] is not None else json.dumps({"reply": "Fiz uma primeira versão.", "draft": DRAFT}, ensure_ascii=False)
 
 

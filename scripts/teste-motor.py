@@ -32,7 +32,8 @@ ask = "Crie uma música engraçada sobre um analista de TI que está saindo de f
 r = must(c.post("/assistant/chat", json={"provider": "ollama", "messages": [{"role": "user", "content": ask}]})).json()
 print(f"Conversa em {time.time() - start:.0f}s:\n{json.dumps(r, ensure_ascii=False, indent=1)}")
 draft = r["draft"]
-assert draft and draft["lyrics"].strip() and draft["title"], "o assistente não criou a letra"
+linhas = [x for x in draft["lyrics"].splitlines() if x.strip() and not x.startswith("[")]
+assert draft["title"] and len(linhas) >= 4, "o assistente não criou a letra"
 r2 = must(c.post("/assistant/chat", json={"provider": "ollama", "draft": draft, "messages": [{"role": "user", "content": ask}, {"role": "assistant", "content": r["reply"]}, {"role": "user", "content": "Mude o título para Chamado Fechado."}]})).json()
 print("Revisão:", r2["reply"], "|", (r2["draft"] or {}).get("title"))
 

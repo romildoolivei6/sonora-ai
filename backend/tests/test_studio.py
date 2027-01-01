@@ -135,3 +135,19 @@ def test_projects_keep_the_newest(api):
 def test_paths_cannot_escape(api):
     for sid in ("..%2F..%2Fsonora.db", "%2e%2e%2fsonora.db"):
         assert api.get(f"/songs/{sid}/audio").status_code == 404
+
+
+def test_chat_rewrites_when_model_copies_the_instructions(api, fake_url):
+    """Resposta real do qwen2.5:3b: a instrução voltou no lugar da letra."""
+    api.configure("ollama", base_url=f"{fake_url}/ollama", model="qwen:3b")
+    bad = json.dumps({"reply": "Ok", "draft": {"title": "T", "genre": "Pop", "lyrics": "Conteúdo da letra em linhas separadas como [Introdução], [Verso 1], [Refrão]."}})
+    good = "[Verso 1]\nUm\nDois\n[Refrão]\nTrês\nQuatro"
+    ask = lambda **k: api.post("/assistant/chat", json={"provider": "ollama", "messages": [{"role": "user", "content": "Crie"}]} | k).json()["draft"]  # noqa: E731
+    fakes.state["llm"] = [bad, json.dumps({"lyrics": good})]
+    assert ask()["lyrics"] == good
+    fakes.state["llm"] = [bad, "sem formato"]
+    assert ask()["lyrics"] == ""
+    fakes.state["llm"] = [bad, "sem formato"]
+    assert ask(draft=COMP | {"lyrics": good})["lyrics"] == good
+    fakes.state["llm"] = [json.dumps({"reply": "Ok", "draft": {"title": "Novo"}})]
+    assert ask(draft=COMP)["lyrics"] == COMP["lyrics"]

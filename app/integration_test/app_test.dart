@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,6 +76,8 @@ void main() {
     await type('campo_email', 'teste@sonora.local');
     await type('campo_senha', 'senha-de-teste');
     await type('campo_codigo', 'TESTE123');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await wait(1000);
     await tap(find.byKey(const Key('conectar')));
     await tap(find.byKey(const Key('concluir')));
     await until(find.byKey(const Key('criar_musica')));
@@ -141,7 +144,7 @@ void main() {
     if (scripted) {
       final life = WidgetsBinding.instance, project = (await ref.read(dbProvider).projects()).first;
       await player.seek(Duration.zero);
-      await player.play();
+      unawaited(player.play()); // este Future só termina quando a música para
       await ref.read(studioProvider).submit(project.id, project.draft, ref.read(chosenProvider('music'))!);
       await wait(1500);
       final before = player.player.position, clock = Stopwatch()..start();

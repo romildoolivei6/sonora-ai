@@ -2,7 +2,7 @@
 import json
 import re
 
-from .music import GENRES, INSTRUMENTS, MOODS, NO_VOCALS, VOCALS
+from .music import GENRES, INSTRUMENTS, MOODS, NO_VOCALS, VOCALS, is_instrumental, parse_lyrics
 from .providers import ProviderError
 from .schemas import Composition
 
@@ -93,6 +93,12 @@ def clean_draft(raw: dict, base: Composition | None) -> Composition:
     return Composition(**current)
 
 
+def real_lyrics(text: str) -> bool:
+    """Uma letra de verdade tem pelo menos quatro linhas cantadas. Marcas de parte no meio da frase indicam instrução copiada."""
+    lines = [x for s in parse_lyrics(text) for x in s.lines]
+    return len(lines) >= 4 and not any(x.count("[") > 1 for x in lines)
+
+
 async def chat(provider, messages: list[dict], draft: Composition | None) -> dict:
     system = SYSTEM
     if draft:
@@ -107,9 +113,19 @@ async def chat(provider, messages: list[dict], draft: Composition | None) -> dic
     data = parse_json(text)
     if data is None:
         return {"reply": text.strip()[:4000], "draft": None}
+    wrote = isinstance(data.get("draft"), dict) and "lyrics" in data["draft"]
     new = clean_draft(data["draft"], draft) if isinstance(data.get("draft"), dict) and any(data["draft"].values()) else None
     if new and draft and new == draft:
         new = None
+    if new and wrote and not is_instrumental(new.model_dump()) and not real_lyrics(new.lyrics):
+        # Modelos pequenos às vezes repetem a instrução no lugar da letra. Pede a letra sozinha, que é uma tarefa mais simples.
+        ask = next(m["content"] for m in reversed(recent) if m["role"] == "user")
+        keep = draft.lyrics if draft and real_lyrics(draft.lyrics) else ""
+        try:
+            fixed = (await lyrics(provider, "create", new.model_copy(update={"lyrics": keep}), "", ask))["lyrics"]
+        except ProviderError:
+            fixed = ""
+        new = new.model_copy(update={"lyrics": fixed if real_lyrics(fixed) else keep})
     reply = str(data.get("reply") or "").strip() or ("Prontinho. Veja como ficou." if new else "Não entendi. Pode explicar de outro jeito?")
     return {"reply": reply, "draft": new.model_dump() if new else None}
 
@@ -133,6 +149,8 @@ async def lyrics(provider, action: str, comp: Composition, selection: str, instr
         ask = f"Reescreva só este trecho, sem marcas de parte e sem comentários:\n---\n{selection}\n---{extra}\nContexto da música:\n{facts}"
     else:
         ask = f"{ACTIONS[action]}{extra}\nDados da música:\n{facts}"
+        if action == "create":
+            ask += "\nEstrutura: [Verso 1] com 4 linhas, [Refrão] com 4 linhas, [Verso 2] com 4 linhas, [Refrão] repetido. Cada linha é uma frase cantável."
     text = await provider.complete(base + 'Responda só com JSON: {"lyrics": "texto com quebras de linha"}', [{"role": "user", "content": ask}],
                                    {"type": "object", "required": ["lyrics"], "properties": {"lyrics": _str}})
     data = parse_json(text)

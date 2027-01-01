@@ -73,6 +73,14 @@ Todas estão em `.env.example`, com explicação. As mais usadas:
 
 Para PostgreSQL, preencha `POSTGRES_PASSWORD` e `SONORA_DATABASE_URL` e suba com `docker compose --profile postgres up -d`. Para uso pessoal, o SQLite basta. O servidor não usa Redis, porque a fila roda em um processo só e fica gravada no banco.
 
+## Esqueci a senha
+
+No computador do servidor:
+
+```bash
+docker compose exec sonora python -m sonora.trocar_senha pessoa@exemplo.com
+```
+
 ## Backup e atualização
 
 Tudo fica no volume `sonora-data`: banco, músicas, capas e a chave que protege as credenciais.

@@ -17,6 +17,7 @@ jobs:
           wait; sudo swapoff -a; sudo rm -f /mnt/swapfile /swapfile; sudo fallocate -l 14G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile > /dev/null && sudo swapon /swapfile
           df -h / ; free -g; nproc
       - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: ACE-Step 1.5

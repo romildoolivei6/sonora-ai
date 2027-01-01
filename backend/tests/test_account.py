@@ -95,3 +95,13 @@ def test_keys_never_come_back_nor_reach_logs_or_disk(api, tmp_path, caplog):
 def test_changing_address_requires_key_again(api):
     r = api.put("/providers/eleven_music", json={"base_url": "http://atacante.example"})
     assert r.status_code == 409
+
+
+def test_reset_password_from_server(start):
+    from sonora.trocar_senha import trocar
+    a = start().signup()
+    assert trocar("ana@exemplo.com", "curta") and trocar("x@x.com", "senha-nova-1")
+    assert trocar("ana@exemplo.com", "senha-nova-1") == ""
+    assert a.get("/me").status_code == 401
+    assert a.c.post("/auth/login", json={"email": "ana@exemplo.com", "password": "senha-forte"}).status_code == 401
+    assert a.c.post("/auth/login", json={"email": "ana@exemplo.com", "password": "senha-nova-1"}).status_code == 200
