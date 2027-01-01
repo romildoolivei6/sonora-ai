@@ -150,7 +150,7 @@ def test_chat_rewrites_when_model_copies_the_instructions(api, fake_url):
     """Resposta real do qwen2.5:3b: a instrução voltou no lugar da letra."""
     api.configure("ollama", base_url=f"{fake_url}/ollama", model="qwen:3b")
     bad = json.dumps({"reply": "Ok", "draft": {"title": "T", "genre": "Pop", "lyrics": "Conteúdo da letra em linhas separadas como [Introdução], [Verso 1], [Refrão]."}})
-    good = "[Verso 1]\nUm\nDois\n[Refrão]\nTrês\nQuatro"
+    good = "[Verso 1]\nUm\nDois\n\n[Refrão]\nTrês\nQuatro"
     ask = lambda **k: api.post("/assistant/chat", json={"provider": "ollama", "messages": [{"role": "user", "content": "Crie"}]} | k).json()["draft"]  # noqa: E731
     fakes.state["llm"] = [bad, json.dumps({"lyrics": good})]
     assert ask()["lyrics"] == good

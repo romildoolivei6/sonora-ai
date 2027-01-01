@@ -190,7 +190,7 @@ def tags():
 @app.post("/ollama/api/chat")
 async def ollama(request: Request):
     b = await request.json()
-    assert b["stream"] is False and isinstance(b["format"], dict)
+    assert b["stream"] is False and isinstance(b.get("format", {}), dict)
     return {"message": {"role": "assistant", "content": answer(b)}}
 
 
