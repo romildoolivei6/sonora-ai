@@ -2,23 +2,29 @@ name: Depurar
 on: { push: { branches: [depurar] } }
 permissions: { contents: read }
 jobs:
-  letra:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { m: [gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_0.gguf, gemma-4-12b-it-GGUF/gemma-4-12b-it-Q4_0.gguf] } }
+  placa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ["BASE=1", "GGML_VK_DISABLE_F16=1", "GGML_VK_DISABLE_COOPMAT=1", "GGML_VK_DISABLE_FUSION=1", "GGML_VK_DISABLE_GRAPH_OPTIMIZE=1", "FA=0", "GGML_VK_DISABLE_MMVQ=1"]
     steps:
       - uses: actions/checkout@v4
       - run: |
-          git init -q /tmp/l; git -C /tmp/l fetch -q --depth 1 https://github.com/ggml-org/llama.cpp $(cat scripts/llama-commit.txt); git -C /tmp/l checkout -q FETCH_HEAD
-          cmake -S /tmp/l -B /tmp/b -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_WEBUI=OFF > /dev/null && cmake --build /tmp/b -j4 --target llama-server > /dev/null
-          curl -fsSL -o /tmp/m.gguf https://huggingface.co/unsloth/$(echo ${{ matrix.m }} | sed 's#/#/resolve/main/#'); /tmp/b/bin/llama-server -m /tmp/m.gguf -t 4 -c 6144 -np 1 --port 8080 --reasoning-budget 0 --no-webui > /tmp/s.log 2>&1 & p=$!
-          for i in $(seq 900); do curl -fs localhost:8080/health > /dev/null && break; sleep 1; done
-          cat > /tmp/p.py <<'P'
-          import json, time, urllib.request
-          sis = open("scripts/instrucoes.txt").read()
-          for q in ["Funk engraçado sobre um analista de TI saindo de férias e deixando os problemas para os colegas", "Sertanejo romântico para o aniversário de casamento dos meus pais, 40 anos juntos", "faz uma musica pra minha filha Helena que ta fazendo 5 anos", "quero um rock pesado falando de segunda feira"]:
-              t = time.time(); b = json.dumps({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": q}], "max_tokens": 900, "temperature": 0.8, "top_p": 0.95, "repeat_penalty": 1.05, "chat_template_kwargs": {"enable_thinking": False}}).encode()
-              r = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions", b, {"content-type": "application/json"})))
-              print("===", q, round(time.time() - t), "s", r["usage"]["completion_tokens"], flush=True); print(r["choices"][0]["message"]["content"], flush=True)
+          sudo apt-get update -qq; sudo apt-get install -y -qq libvulkan-dev glslc spirv-headers mesa-vulkan-drivers ninja-build > /dev/null
+          export GGML_VK_VISIBLE_DEVICES=0; w=/tmp/v; mkdir -p $w/m; cd $w; git clone -q https://github.com/ServeurpersoCom/acestep.cpp ace; git -C ace checkout -q dea01b490beb0a58dfd6d4b8d37bfb8392236176; git -C ace submodule update -q --init --depth 1
+          cmake -S ace -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_OPENMP=OFF > /dev/null; cmake --build b --target ace-synth > build.log || { tail -30 build.log; exit 1; }
+          for f in acestep-v15-turbo-Q4_K_M.gguf Qwen3-Embedding-0.6B-Q8_0.gguf vae-BF16.gguf; do curl -fsSL -o m/$f https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/main/$f & done; wait
+          echo '{"synth_model":"acestep-v15-turbo-Q4_K_M.gguf","caption":"Brazilian funk, male vocals","lyrics":"[Verse 1]\nO chamado tocou, eu já fui embora","bpm":130,"duration":5,"timesignature":"4","keyscale":"A minor","vocal_language":"pt","inference_steps":2,"seed":42,"output_format":"wav16"}' > p.json
+          x=; [ "${{ matrix.v }}" = FA=0 ] && x=--no-fa; export ${{ matrix.v }}
+          for d in CPU Vulkan0; do mkdir -p $d; cp p.json $d.json; ./b/ace-synth --models m --request $d.json --device $d $x --vae-chunk 384 --vae-overlap 24 --dump $d > $d.log 2>&1 || { tail -20 $d.log; exit 1; }; done; ls -la CPU | head -20; grep "ggml_vulkan: 0" Vulkan0.log | head -1
+          pip install -q --break-system-packages numpy; python3 - <<'P'
+          import glob, os, numpy as np
+          print("VARIANTE ${{ matrix.v }}")
+          for f in sorted(glob.glob("CPU/*"), key=os.path.getmtime):
+              g = f.replace("CPU", "Vulkan0"); a = np.fromfile(f, "uint8"); b = np.fromfile(g, "uint8"); n = len(a) % 4 + 0
+              h = np.fromfile(f, "int32", 1)[0] if len(a) else 0; off = (1 + int(h)) * 4 if 0 < h < 5 else 0
+              a = np.frombuffer(a[off:].tobytes(), "float32"); b = np.frombuffer(b[off:].tobytes(), "float32"); m = min(len(a), len(b)); a, b = a[:m], b[:m]
+              print(f"DUMP {os.path.basename(f):22} n={m} rmsCPU={np.sqrt((a**2).mean()):.4f} rmsGPU={np.sqrt((b**2).mean()):.4f} correl={np.corrcoef(a, b)[0, 1]:.4f}")
           P
-          python3 /tmp/p.py; grep -E "VmHWM|RssAnon" /proc/$p/status
