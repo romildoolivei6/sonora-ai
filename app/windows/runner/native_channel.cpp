@@ -86,7 +86,6 @@ EncodableMap DeviceInfo(const std::wstring& folder) {
       {EncodableValue("ramMb"), EncodableValue(static_cast<int>(memory.ullTotalPhys / 1048576))},
       {EncodableValue("freeMb"), EncodableValue(static_cast<int>(free.QuadPart / 1048576))},
       {EncodableValue("fast"), EncodableValue(PhysicalCores())},
-      {EncodableValue("avx2"), EncodableValue(::IsProcessorFeaturePresent(40) != 0)},  // PF_AVX2_INSTRUCTIONS_AVAILABLE
   };
 }
 

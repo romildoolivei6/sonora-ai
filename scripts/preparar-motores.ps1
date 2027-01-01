@@ -8,6 +8,7 @@ $m = "$(Split-Path $PSScriptRoot)\motores-windows"
 <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
 </windowsSettings></application></assembly>
 '@ | Set-Content -Encoding utf8NoBOM "$env:TEMP\utf8.manifest"
+Get-ChildItem "$m\letras" -Filter 'llama-*-impl.dll' | Where-Object Name -ne 'llama-server-impl.dll' | Remove-Item  # ferramentas que o aplicativo não usa
 foreach ($e in Get-ChildItem $m -Recurse -Filter *.exe) {
   mt.exe -nologo -manifest "$env:TEMP\utf8.manifest" "-outputresource:$($e.FullName);1"
   editbin.exe /NOLOGO /SUBSYSTEM:WINDOWS $e.FullName

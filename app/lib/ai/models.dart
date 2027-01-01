@@ -127,7 +127,7 @@ class Device {
   }
 
   factory Device.fromWindows(Map<String, dynamic> m, String libDir) => Device(name: m['name'] as String, cpu: (m['cpu'] as String).replaceAll(RegExp(r'\((R|TM)\)|\s+(CPU )?@.*$'), '').replaceAll(RegExp(r'\s+'), ' ').trim(),
-      ramMb: m['ramMb'] as int, freeMb: m['freeMb'] as int, threads: (m['fast'] as int).clamp(2, 64), level: m['avx2'] == true ? 1 : 0, libDir: libDir);
+      ramMb: m['ramMb'] as int, freeMb: m['freeMb'] as int, threads: (m['fast'] as int).clamp(2, 64), level: 1, libDir: libDir);
 
   Device using({Gpu? gpu, int? threads}) => Device(name: name, cpu: cpu, ramMb: ramMb, freeMb: freeMb, threads: threads ?? this.threads, level: level, libDir: libDir, gpu: gpu);
 
