@@ -1,6 +1,6 @@
 name: Sonora AI Windows
 on:
-  push: { branches: [desktop] }
+  push: { branches: [main, desktop] }
   workflow_dispatch:
 permissions: { contents: read }
 

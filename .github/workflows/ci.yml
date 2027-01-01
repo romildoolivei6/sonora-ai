@@ -1,6 +1,6 @@
 name: Sonora AI
 on:
-  push: { branches: [main, local] }
+  push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
