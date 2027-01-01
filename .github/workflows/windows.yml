@@ -53,6 +53,14 @@ jobs:
       - shell: bash
         run: bash scripts/teste-motores-windows.sh
 
+  # O mesmo motor, criando música do começo ao fim pelo Vulkan. Sem placa de vídeo no servidor, usa o Vulkan por software do Linux.
+  placa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/teste-vulkan.sh
+
   windows:
     needs: [motores, app]
     runs-on: windows-latest
