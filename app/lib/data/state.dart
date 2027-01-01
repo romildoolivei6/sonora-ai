@@ -212,6 +212,19 @@ class Studio extends Notifier<Work> {
     }
   }
 
+  /// Baixa o modelo que faltou para uma conversa e, quando é o de letras, já atende o pedido que ficou esperando.
+  Future<void> downloadFor(String id, ModelKind kind) async {
+    final m = device.best(kind);
+    if (m == null) return;
+    await download([m]);
+    while (state.queue.contains(m.id)) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!ref.mounted) return;
+    }
+    final waiting = (await db.messages(id)).lastOrNull;
+    if (kind == ModelKind.lyrics && active(kind) != null && waiting?.role == 'model') await retry(id);
+  }
+
   void pauseDownload() => downloader.pause();
 
   Future<void> deleteModel(AiModel m) async {
@@ -265,7 +278,7 @@ class Studio extends Notifier<Work> {
     }
     final model = active(ModelKind.lyrics);
     if (model == null) {
-      return say(state.downloading ? 'O modelo que escreve letras ainda está baixando. Enquanto isso, você pode colar uma letra pronta aqui.' : 'Para eu escrever a letra, baixe um modelo de letras em Modelos de IA. Se já tiver a letra, é só colar aqui.');
+      return db.addMessage(id, 'model', ModelKind.lyrics.name);
     }
     if (state.generating != null) return say('Estou criando uma música agora, e o celular não dá conta das duas coisas. Peça de novo quando ela terminar.');
     await _compose(id, text, current.withFields(settings), has, model, say);
@@ -308,7 +321,8 @@ class Studio extends Notifier<Work> {
   Future<void> generate(String id, Draft d) async {
     final model = active(ModelKind.music);
     if (model == null) {
-      await db.addMessage(id, 'assistant', state.downloading ? 'O modelo de música ainda está baixando. Assim que terminar, toque em gerar.' : 'Falta baixar o modelo que cria a música. Abra Modelos de IA e toque em baixar.');
+      await db.clearErrors(id);
+      await db.addMessage(id, 'model', ModelKind.music.name);
       return;
     }
     if (state.generating != null) {

@@ -73,6 +73,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (composing) _Composing(w.partial),
                 for (final m in messages.reversed) Padding(key: ValueKey(m.id), padding: const EdgeInsets.only(bottom: 14), child: switch (m.role) {
                   'task' => songs[m.taskId] != null ? SongCard(songs[m.taskId]!) : tasks[m.taskId] == null ? const SizedBox.shrink() : TaskCard(tasks[m.taskId]!),
+                  'model' => NeedModelCard(m, projectId: id!),
                   'error' => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Icons.error_outline, color: context.colors.error), const SizedBox(width: 10), Expanded(child: Text(m.content, style: const TextStyle(height: 1.4)))]),
                       Align(alignment: Alignment.centerRight, child: TextButton(onPressed: w.composing != null ? null : () => studio.retry(id!), child: const Text('Tentar de novo'))),
@@ -100,6 +101,27 @@ class _Composing extends StatelessWidget {
     return Padding(padding: const EdgeInsets.only(bottom: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5)), const SizedBox(width: 12), Text('Escrevendo a letra...', style: TextStyle(color: context.colors.onSurfaceVariant))]),
       if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(child: SizedBox(width: double.infinity, child: Text(text, style: const TextStyle(height: 1.55))))),
+    ]));
+  }
+}
+
+/// Falta um modelo para atender o pedido: baixa daqui mesmo.
+class NeedModelCard extends ConsumerWidget {
+  const NeedModelCard(this.m, {super.key, required this.projectId});
+  final ChatMessage m;
+  final String projectId;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final w = ref.watch(studioProvider), studio = ref.read(studioProvider.notifier), words = m.content == ModelKind.lyrics.name, kind = words ? ModelKind.lyrics : ModelKind.music;
+    final model = studio.device.best(kind), ready = studio.active(kind) != null, waiting = model != null && w.queue.contains(model.id);
+    final text = ready ? (words ? 'O modelo que escreve letras está pronto.' : 'O modelo de música está pronto. Toque em gerar.')
+        : model == null ? (words ? 'Este celular não tem memória para o modelo que escreve letras. Cole uma letra pronta e eu faço a música.' : 'Este celular não tem memória para os modelos de música.')
+        : waiting ? (words ? 'Baixando o modelo que escreve letras. Quando terminar, eu escrevo a sua.' : 'Baixando o modelo de música. Quando terminar, toque em gerar.')
+        : words ? 'Falta baixar o modelo que escreve letras, uma vez só. Depois ele funciona sem internet. Se preferir, cole uma letra pronta.' : 'Falta baixar o modelo que cria a música, uma vez só. Depois ele funciona sem internet.';
+    return Panel(key: const Key('falta_modelo'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(text, style: const TextStyle(height: 1.45, fontSize: 16)),
+      if (ready && words) Padding(padding: const EdgeInsets.only(top: 12), child: FilledButton(onPressed: w.composing != null ? null : () => studio.retry(projectId), child: const Text('Escrever a letra')))
+      else if (!ready && model != null && !waiting) Padding(padding: const EdgeInsets.only(top: 12), child: FilledButton.icon(key: const Key('baixar_modelo'), icon: const Icon(Icons.download, size: 20), label: Text('Baixar ${model.name} (${formatBytes(studio.downloader.missing(model.files))})'), onPressed: () => studio.downloadFor(projectId, kind))),
     ]));
   }
 }

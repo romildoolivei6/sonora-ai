@@ -99,7 +99,7 @@ class AppDatabase {
     await saveDraft(projectId, d);
   }
 
-  Future<void> clearErrors(String projectId) => db.delete('messages', where: "project_id = ? AND role = 'error'", whereArgs: [projectId]);
+  Future<void> clearErrors(String projectId) => db.delete('messages', where: "project_id = ? AND role IN ('error', 'model')", whereArgs: [projectId]);
 
   // --- músicas ---
   Future<List<Song>> songs() async => (await db.query('songs', where: 'deleted_at IS NULL AND file IS NOT NULL', orderBy: 'created_at DESC')).map(Song.fromRow).toList();

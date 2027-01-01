@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- Quando falta um modelo, a conversa mostra um botão para baixar e escreve a letra sozinha ao terminar
+
 ## 2.0.0
 
 - A IA roda dentro do celular: música, voz e letra, sem internet depois do download

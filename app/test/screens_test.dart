@@ -42,6 +42,7 @@ void main() {
       await b.db.addMessage(id, 'task', '', taskId: 'agora');
       await b.db.insertSong(song('s1', title: 'Uma música com título muito longo para caber em uma linha só', genre: 'Sertanejo universitário', project: id));
       await b.db.addMessage(id, 'task', '', taskId: 's1');
+      await b.db.addMessage(id, 'model', 'lyrics');
       await b.db.addMessage(id, 'error', 'A letra não saiu direito desta vez. Tente de novo ou conte a ideia com mais detalhes.');
       return (b, id);
     }))!;
@@ -149,6 +150,22 @@ void main() {
     await open(t, weak, const Size(412, 915));
     expect(find.textContaining('não tem memória suficiente'), findsOneWidget);
     expect(find.byKey(const Key('baixar')), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('sem o modelo de letras, a conversa oferece o download', (t) async {
+    final (b, _) = await seeded(t, models: false);
+    final id = (await t.runAsync(() async {
+      final id = await b.db.createProject('x');
+      await b.db.addMessage(id, 'user', 'Um funk');
+      await b.db.addMessage(id, 'model', 'lyrics');
+      return id;
+    }))!;
+    await open(t, b, const Size(320, 600), text: 1.6);
+    ProviderScope.containerOf(t.element(find.byType(ChatScreen))).read(openProjectProvider.notifier).open(id);
+    await settle(t);
+    expect(find.byKey(const Key('baixar_modelo')), findsOneWidget);
+    expect(find.textContaining('Baixar Gemma 4 E2B (2,8 GB)'), findsOneWidget);
     await close(t);
   });
 

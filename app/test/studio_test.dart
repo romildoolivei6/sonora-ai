@@ -62,7 +62,7 @@ void main() {
   test('letra pronta dispensa o modelo de letras', () async {
     final (c, s) = await start(models: ['ace-q4']);
     await s.send('Um samba sobre a praia');
-    expect((await s.db.messages(c.read(openProjectProvider)!)).last.content, contains('baixe um modelo de letras'));
+    expect((await s.db.messages(c.read(openProjectProvider)!)).last.role, 'model');
     await s.send('Faz um samba com voz feminina com essa letra:\n$lyrics');
     final id = c.read(openProjectProvider)!, d = (await s.db.messages(id)).last.draft!;
     expect((d.genre, d.voice, d.lyrics), ('Samba', 'Feminina', lyrics));
@@ -72,6 +72,18 @@ void main() {
     await s.editDraft(id, {'duration_s': 30});
     await s.generate(id, (await s.db.project(id))!.draft);
     expect((await s.db.songs()).single.durationMs, 30000);
+  });
+
+  test('falta o modelo de letras: baixa pela conversa e escreve sozinho', () async {
+    final (c, s) = await start(models: ['ace-q4']);
+    await s.send('Um funk sobre as férias do Romildo');
+    final id = c.read(openProjectProvider)!;
+    expect((await s.db.messages(id)).map((m) => m.role), ['user', 'model']);
+    fakeModel(c.read(bootProvider), 'gemma-e2b'); // o download em si é testado abaixo
+    await s.downloadFor(id, ModelKind.lyrics);
+    final m = await s.db.messages(id);
+    expect(m.map((x) => x.role), ['user', 'assistant']);
+    expect(m.last.draft!.title, 'Férias do Romildo');
   });
 
   test('cancelar encerra o motor e não cria música', () async {

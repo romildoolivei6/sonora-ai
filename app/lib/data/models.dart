@@ -39,7 +39,7 @@ class Project {
       draft: Draft.fromJson(jsonDecode(r['draft'] as String) as Map<String, dynamic>));
 }
 
-/// [role]: user, assistant, task (geração) ou error.
+/// [role]: user, assistant, task (geração), model (falta baixar um modelo) ou error.
 class ChatMessage {
   const ChatMessage({required this.id, required this.role, required this.content, this.draft, this.taskId, required this.createdAt});
   final String id, role, content;

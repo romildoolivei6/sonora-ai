@@ -48,7 +48,7 @@ T="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -
 for a in antigo novo; do "$T/apksigner" sign --ks /tmp/k.jks --ks-pass pass:teste123 /tmp/$a.apk; done
 tela() { adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; adb exec-out cat /sdcard/u.xml; }
 espera() { for _ in $(seq ${2:-25}); do tela | grep -q "$1" && return 0; sleep 1; done; echo "não achei: $1"; tela | grep -o -E '(text|content-desc)="[^"]+"' | head -30; return 1; }
-toca() { espera "$1" || return 1; local b; b=$(tela | grep -o -E "<node[^>]*(text|content-desc)=\"$1[^>]*>" | tail -1 | grep -o -E 'bounds="[^"]+"' | grep -o -E '[0-9]+' | tr '\n' ' '); set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1; }
+toca() { espera "$1" || return 1; local b; b=$(tela | grep -o -E "<node[^>]*(text|content-desc)=\"$1[^>]*>" | tail -1 | grep -o -E 'bounds="[^"]+"' | grep -o -E '[0-9]+' | tr '\n' ' '); set -- $b; [ $# -eq 4 ] || return 1; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1; }
 
 # Versão 1.0.0, com uma conversa criada nela
 adb install /tmp/antigo.apk > /dev/null && ok "instala a versão 1.0.0" || falha "instala a versão 1.0.0"
@@ -84,7 +84,7 @@ adb exec-out screencap -p > build/telas/23-release-pronta.png
 toca "Baixar"; sleep 3; adb pull /sdcard/Download /tmp/b2 > /dev/null 2>&1; n=$(find /tmp/b2 -name 'Conversa antiga*.mp3' | head -1); [ -n "$n" ] && cp "$n" build/telas/musica-release.mp3 && ok "release salva em Downloads" || falha "release salva em Downloads"
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null
 espera "Que música vamos fazer" && ok "reabre direto na conversa" || falha "reabre direto na conversa"
-toca "Descreva ou cole a letra"; adb shell input text "Um%ssamba%ssobre%so%smar"; sleep 1; toca "Enviar"
+set -- $(tela | grep -o -E '<node[^>]*class="android.widget.EditText"[^>]*>' | head -1 | grep -o -E 'bounds="[^"]+"' | grep -o -E '[0-9]+'); [ $# -eq 4 ] && adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 2; adb shell input text "Um%ssamba%ssobre%so%smar"; sleep 1; toca "Enviar"
 espera "Gerar música" 180 && ok "release escreve a letra a partir do que foi digitado" || falha "release escreve a letra a partir do que foi digitado"
 adb exec-out screencap -p > build/telas/24-release-letra.png
 adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $P" -A8 && falha "sem travamentos" || ok "sem travamentos"
