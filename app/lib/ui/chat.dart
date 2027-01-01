@@ -38,7 +38,8 @@ class Conversation extends ConsumerStatefulWidget {
 }
 
 class _ConversationState extends ConsumerState<Conversation> {
-  final _text = TextEditingController();
+  final _text = TextEditingController(), _scroll = ScrollController();
+  var _count = 0;
   late final _focus = FocusNode(onKeyEvent: (_, e) {
     // No computador, Enter envia e Shift+Enter pula linha.
     if (!desktop || e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.enter || HardwareKeyboard.instance.isShiftPressed || HardwareKeyboard.instance.isControlPressed) return KeyEventResult.ignored;
@@ -50,8 +51,19 @@ class _ConversationState extends ConsumerState<Conversation> {
   @override
   void dispose() {
     _text.dispose();
+    _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Chegou algo novo: desce até ele, mesmo que a pessoa tenha rolado para cima.
+  void _follow(int count) {
+    if (count > _count) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients && _scroll.offset > 0) _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      });
+    }
+    _count = count;
   }
 
   void _send() {
@@ -71,6 +83,7 @@ class _ConversationState extends ConsumerState<Conversation> {
     final tasks = {for (final t in ref.watch(tasksProvider).value ?? const <GenTask>[]) t.id: t}, songs = {for (final s in ref.watch(songsProvider).value ?? const <Song>[]) s.taskId: s};
     final lastDraft = messages.where((m) => m.draft != null).lastOrNull?.id, composing = w.composing != null && w.composing == id, studio = ref.read(studioProvider.notifier);
     final missing = studio.active(ModelKind.music) == null;
+    _follow(messages.length + (composing ? 1 : 0));
     return Column(children: [
         if (missing || w.downloading) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: w.downloading ? const DownloadCard() : Panel(onTap: widget.onModels, child: Row(children: [
           Icon(Icons.download, color: context.colors.primary), const SizedBox(width: 12), Expanded(child: Text(w.downloadError ?? 'Baixe o modelo de música para começar.', style: const TextStyle(height: 1.4))), Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
@@ -84,7 +97,7 @@ class _ConversationState extends ConsumerState<Conversation> {
                   _focus.requestFocus();
                 }, child: SizedBox(width: double.infinity, child: Text(e, style: const TextStyle(height: 1.4))))),
               ])))
-            : ListView(reverse: true, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+            : ListView(reverse: true, controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
                 if (composing) _Composing(w.partial),
                 for (final m in messages.reversed) Padding(key: ValueKey(m.id), padding: const EdgeInsets.only(bottom: 14), child: switch (m.role) {
                   'task' => songs[m.taskId] != null ? SongCard(songs[m.taskId]!) : tasks[m.taskId] == null ? const SizedBox.shrink() : TaskCard(tasks[m.taskId]!),

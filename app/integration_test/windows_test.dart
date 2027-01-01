@@ -132,23 +132,6 @@ void main() {
       f.copySync('$shots\\musica-${f.path.contains('(2)') ? 2 : 1}.mp3');
     }
 
-    // Arranjador, WAV e duas versões; depois trecho e estilo sobre o áudio original
-    await set.set('format', 'wav24');
-    await set.set('planner', '1');
-    final planned = await music('prévia com arranjador, em WAV', () => key('gerar'));
-    expect(planned.file, endsWith('.wav'));
-    await player.setVolume(0);
-    await studio.play(planned);
-    await wait(2500);
-    expect(player.position.inMilliseconds, greaterThan(500), reason: 'WAV também toca');
-    await ref.read(playerProvider).pause();
-    await set.set('format', 'mp3');
-    final remade = await music('trecho refeito', () async => studio.alter(first, {'task': 'repaint', 'start': 5, 'end': 12}));
-    final styled = await music('estilo trocado', () async => studio.alter(first, {'task': 'cover-nofsq', 'strength': 0.5}, changes: {'genre': 'Forró', 'voice': 'Feminina', 'bpm': null}));
-    File(studio.paths.audio(remade.file!)).copySync('$shots\\musica-trecho.mp3');
-    File(studio.paths.audio(styled.file!)).copySync('$shots\\musica-estilo.mp3');
-    File(studio.paths.audio(planned.file!)).copySync('$shots\\musica-arranjador.wav');
-
     // Cancelar encerra o motor
     unawaited(studio.generate(id, (await studio.db.project(id))!.draft));
     await until(() => ref.read(studioProvider).generating != null && ref.read(studioProvider).progress.fraction > 0.05, 'nova geração', s: 300);
@@ -168,6 +151,23 @@ void main() {
     await shot('14-conversa-escura');
     await key('ir_songs');
     await shot('15-musicas-escura');
+
+    // Arranjador, WAV e duas versões; depois trecho e estilo sobre o áudio original
+    await set.set('format', 'wav24');
+    await set.set('planner', '1');
+    final planned = await music('prévia com arranjador, em WAV', () async => unawaited(studio.generate(id, (await studio.db.project(id))!.draft)));
+    expect(planned.file, endsWith('.wav'));
+    await player.setVolume(0);
+    await studio.play(planned);
+    await wait(2500);
+    expect(player.position.inMilliseconds, greaterThan(500), reason: 'WAV também toca');
+    await ref.read(playerProvider).pause();
+    await set.set('format', 'mp3');
+    final remade = await music('trecho refeito', () async => studio.alter(first, {'task': 'repaint', 'start': 5, 'end': 12}));
+    final styled = await music('estilo trocado', () async => studio.alter(first, {'task': 'cover-nofsq', 'strength': 0.5}, changes: {'genre': 'Forró', 'voice': 'Feminina', 'bpm': null}));
+    File(studio.paths.audio(remade.file!)).copySync('$shots\\musica-trecho.mp3');
+    File(studio.paths.audio(styled.file!)).copySync('$shots\\musica-estilo.mp3');
+    File(studio.paths.audio(planned.file!)).copySync('$shots\\musica-arranjador.wav');
 
     // Janela do sistema responde
     expect(await Native.downloads(), contains('Downloads'));
