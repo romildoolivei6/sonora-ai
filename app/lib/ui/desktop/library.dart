@@ -37,7 +37,7 @@ class _LibraryViewState extends ConsumerState<LibraryView> {
           _sort = id;
         }), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: muted.copyWith(fontWeight: FontWeight.w600))), if (_sort == id) Icon(_up ? Icons.arrow_upward : Icons.arrow_downward, size: 14, color: context.colors.onSurfaceVariant)])));
     Widget row(Widget play, Widget title, Widget genre, Widget time, Widget model, Widget date, Widget more) => Row(children: [
-          SizedBox(width: 62, child: play), Expanded(flex: 5, child: title), const SizedBox(width: 12), Expanded(flex: 3, child: genre), SizedBox(width: 84, child: time), Expanded(flex: 3, child: model), const SizedBox(width: 12), SizedBox(width: 116, child: date), SizedBox(width: 92, child: more),
+          SizedBox(width: 62, child: play), Expanded(flex: 5, child: title), const SizedBox(width: 12), Expanded(flex: 3, child: genre), SizedBox(width: 84, child: time), Expanded(flex: 3, child: model), const SizedBox(width: 12), SizedBox(width: 116, child: date), SizedBox(width: 104, child: more),
         ]);
     return Padding(padding: const EdgeInsets.fromLTRB(28, 24, 28, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [

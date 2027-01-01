@@ -78,14 +78,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final section = ref.watch(sectionProvider), panel = ref.watch(panelProvider), line = BorderSide(color: context.colors.outlineVariant);
     return Scaffold(body: Column(children: [
       Expanded(child: Row(children: [
-        Container(width: 268, decoration: BoxDecoration(color: context.colors.surfaceContainerLow, border: Border(right: line)), child: _Sidebar(onNew: _newSong)),
+        SizedBox(width: 268, child: Material(color: context.colors.surfaceContainerLow, shape: Border(right: line), child: _Sidebar(onNew: _newSong))),
         Expanded(child: switch (section) {
           Section.chat => LayoutBuilder(builder: (context, box) => Row(children: [
               Expanded(child: Stack(children: [
                 Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: Padding(padding: const EdgeInsets.only(top: 12), child: Conversation(onModels: () => ref.read(sectionProvider.notifier).open(Section.models))))),
                 if (panel == null) Positioned(top: 12, right: 12, child: IconButton.outlined(tooltip: 'Abrir os ajustes da música', icon: const Icon(Icons.tune), onPressed: () => ref.read(panelProvider.notifier).show(0))),
               ])),
-              if (panel != null) Container(width: box.maxWidth < 900 ? 300 : 340, decoration: BoxDecoration(color: context.colors.surfaceContainerLow, border: Border(left: line)), child: const TunePanel()),
+              if (panel != null) SizedBox(width: box.maxWidth < 900 ? 300 : 340, child: Material(color: context.colors.surfaceContainerLow, shape: Border(left: line), child: const TunePanel())),
             ])),
           Section.songs => const LibraryView(),
           Section.models => const ModelsScreen(),

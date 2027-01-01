@@ -173,7 +173,7 @@ class Studio extends Notifier<Work> {
   }
 
   Future<void> refreshGpus() async {
-    final found = jsonEncode([for (final g in await findGpus(_boot.device)) g.toJson()]);
+    final list = await findGpus(_boot.device) ?? gpus ?? const <Gpu>[], found = jsonEncode([for (final g in list) g.toJson()]);
     if (!ref.mounted || found == _setting('gpus')) return;
     if (_setting('gpus') != null) await ref.read(settingsProvider.notifier).set('tested', '{}'); // mudou a placa: as medidas antigas não valem
     await ref.read(settingsProvider.notifier).set('gpus', found);

@@ -145,7 +145,8 @@ void main() {
     await s.db.deleteProject(id);
     await s.alter(original, {'task': 'cover-nofsq', 'strength': 0.4}, changes: {'genre': 'Forró', 'bpm': null});
     r = await request();
-    expect((r['task_type'], r['audio_cover_strength'], r['caption']), ('cover-nofsq', 0.4, contains('forró')));
+    expect((r['task_type'], r['audio_cover_strength']), ('cover-nofsq', 0.4));
+    expect(r['caption'], contains('forró'));
     expect((await s.db.songs()).length, 3);
     final last = (await s.db.songs()).first;
     await s.delete(original);

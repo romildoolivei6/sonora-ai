@@ -131,13 +131,14 @@ String explainExit(int code, List<String> tail, {bool gpu = false}) {
   return 'O motor parou antes de terminar (código $code). Tente de novo.';
 }
 
-/// Pergunta ao motor quais placas de vídeo ele consegue usar.
-Future<List<Gpu>> findGpus(Device d) async {
+/// Pergunta ao motor quais placas de vídeo ele consegue usar. Nulo se ele não respondeu.
+Future<List<Gpu>?> findGpus(Device d) async {
   try {
     final r = await Process.run(_exe(d, 'llama', 'letras', 'llama-server'), ['--list-devices'], stdoutEncoding: const Utf8Codec(allowMalformed: true), stderrEncoding: const Utf8Codec(allowMalformed: true)).timeout(const Duration(seconds: 30));
+    if (r.exitCode != 0) return null;
     return Gpu.parse('${r.stdout}\n${r.stderr}').where((g) => !g.software).toList();
   } catch (_) {
-    return const [];
+    return null;
   }
 }
 
