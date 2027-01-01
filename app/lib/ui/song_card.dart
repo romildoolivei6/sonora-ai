@@ -42,7 +42,7 @@ Future<void> saveSong(BuildContext context, Studio studio, Song s) => guard(cont
       final name = await studio.save(s);
       if (!context.mounted) return;
       if (!desktop) return context.toast('Salva em Downloads: $name');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(width: 520, content: Text('Salva: $name', maxLines: 2, overflow: TextOverflow.ellipsis), action: SnackBarAction(label: 'Abrir a pasta', onPressed: () => Native.reveal(name))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(width: 520, persist: false, duration: const Duration(seconds: 6), content: Text('Salva: $name', maxLines: 2, overflow: TextOverflow.ellipsis), action: SnackBarAction(label: 'Abrir a pasta', onPressed: () => Native.reveal(name))));
     });
 
 class SongCard extends ConsumerWidget {

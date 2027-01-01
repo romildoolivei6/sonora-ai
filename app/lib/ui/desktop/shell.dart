@@ -76,8 +76,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   @override
   Widget build(BuildContext context) {
     final section = ref.watch(sectionProvider), panel = ref.watch(panelProvider), line = BorderSide(color: context.colors.outlineVariant);
-    return Scaffold(body: Column(children: [
-      Expanded(child: Row(children: [
+    return Scaffold(bottomNavigationBar: const PlayerBar(), body: Row(children: [
         SizedBox(width: 268, child: Material(color: context.colors.surfaceContainerLow, shape: Border(right: line), child: _Sidebar(onNew: _newSong))),
         Expanded(child: switch (section) {
           Section.chat => LayoutBuilder(builder: (context, box) => Row(children: [
@@ -91,9 +90,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
           Section.models => const ModelsScreen(),
           Section.settings => const SettingsView(),
         }),
-      ])),
-      const PlayerBar(),
-    ]));
+      ]));
   }
 }
 

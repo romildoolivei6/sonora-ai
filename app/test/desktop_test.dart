@@ -306,6 +306,21 @@ void main() {
       await close(t);
     });
 
+    testWidgets('aviso de salvo fica acima do player e some sozinho', (t) async {
+      final (b, _) = await open(t, const Size(1280, 800), {'ready': '1'});
+      File(b.paths.audio('s0.mp3')).writeAsBytesSync([1, 2, 3]);
+      ProviderScope.containerOf(t.element(find.byType(DesktopShell))).read(sectionProvider.notifier).open(Section.songs);
+      await settle(t);
+      await t.tap(find.byTooltip(RegExp('^Baixar Uma música')));
+      await settle(t);
+      await settle(t);
+      expect(find.text('Abrir a pasta'), findsOneWidget);
+      await t.pump(const Duration(seconds: 7));
+      await settle(t);
+      expect(find.text('Abrir a pasta'), findsNothing);
+      await close(t);
+    });
+
     testWidgets('editar a letra no painel guarda sozinho', (t) async {
       final (b, id) = await open(t, const Size(1280, 800), {'ready': '1'});
       final ref = ProviderScope.containerOf(t.element(find.byType(DesktopShell)));
