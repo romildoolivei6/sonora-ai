@@ -9,7 +9,7 @@ from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from PIL import Image
 
-from sonora.assistant import clean_draft, parse_json
+from sonora.assistant import clean_draft, clean_lyrics, parse_json
 from sonora.music import lyrics_for_engine
 from sonora.schemas import Composition
 
@@ -50,8 +50,10 @@ def test_lyrics_actions(api, fake_url):
     call = lambda **k: api.post("/lyrics", json={"provider": "ollama", "composition": COMP} | k)  # noqa: E731
     fakes.state["llm"] = '{"titles": ["A", "B"]}'
     assert call(action="title").json() == {"titles": ["A", "B"]}
-    fakes.state["llm"] = '```json\n{"lyrics": "[Refrão]\nNovo"}\n```'
-    assert call(action="chorus").json() == {"lyrics": "[Refrão]\nNovo"}
+    fakes.state["llm"] = '```json\n{"lyrics": "[Refrão]\na\nb\nc\nd"}\n```'
+    assert call(action="chorus").json() == {"lyrics": "[Refrão]\na\nb\nc\nd"}
+    fakes.state["llm"] = "Não posso ajudar."
+    assert call(action="improve").status_code == 502
     assert call(action="rewrite").status_code == 502
     assert call(action="rewrite", selection="verso").json()["lyrics"]
 
@@ -67,6 +69,13 @@ def test_parsing_helpers():
     c = clean_draft({"bpm": "128 bpm", "duration_s": 9999, "vocals": "Voz feminina, Coral", "language": "klingon", "energy": 3}, Composition(language="es"))
     assert (c.bpm, c.duration_s, c.vocals, c.language, c.energy) == (128, 600, ["Voz feminina", "Coral"], "es", "")
     assert lyrics_for_engine("solta\n[Pré-Refrão]\na\n[REFRÃO 2]\nb\n[Encerramento]\nc") == "[Verse]\nsolta\n\n[Pre-Chorus]\na\n\n[Chorus 2]\nb\n\n[Outro]\nc"
+
+
+def test_clean_lyrics_accepts_common_formats():
+    want = "[Verso 1]\na\nb\n\n[Refrão]\nc\nd"
+    for text in ("**Verso 1**\na\nb\n\n**Refrão:**\nc\nd", "Claro! Aqui está a letra:\n\nVerso 1:\na\nb\n\nRefrão\nc\nd", "[Verso 1]\na\nb\n[Refrão]\nc\nd", json.dumps({"lyrics": want})):
+        assert clean_lyrics(text) == want, text
+    assert clean_lyrics("O refrão da minha vida\nVerso") == "O refrão da minha vida\n\n[Verso]"
 
 
 def cover_bytes(size=(1600, 1200)):

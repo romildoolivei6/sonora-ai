@@ -10,7 +10,7 @@ _FIELDS = f"""Campos de "draft":
 - title: título curto e original
 - description: uma frase sobre a música
 - lyrics: letra completa e original, com as partes marcadas entre colchetes em linhas próprias: [Introdução], [Verso 1], [Pré-refrão], [Refrão], [Ponte], [Solo], [Encerramento]. Repita a letra do refrão sempre que ele voltar. Vazia se for instrumental
-- language: "pt", "en", "es", "it", "fr", "de", "ja" ou "ko"
+- language: "pt", a menos que a pessoa peça outro idioma: "en", "es", "it", "fr", "de", "ja" ou "ko"
 - genre: um destes: {", ".join(GENRES)}. Se nenhum servir, escreva o estilo
 - subgenre: opcional
 - mood: um destes: {", ".join(MOODS)}, ou outro sentimento em uma palavra
@@ -99,6 +99,30 @@ def real_lyrics(text: str) -> bool:
     return len(lines) >= 4 and not any(x.count("[") > 1 for x in lines)
 
 
+_HEADER = re.compile(r"^\W*((?:introdu[çc][ãa]o|intro|versos?|estrofe|pr[ée][- ]?refr[ãa]o|refr[ãa]o|ponte|solo|encerramento|outro|final|verse|chorus|bridge|pre[- ]?chorus)(?:\s*\d+)?)\W*$", re.I)
+
+
+def clean_lyrics(text: str) -> str:
+    """Aceita a letra em JSON, em Markdown ou com cabeçalhos sem colchetes, e devolve no formato do aplicativo."""
+    data = parse_json(text)
+    if data and isinstance(data.get("lyrics"), str):
+        text = data["lyrics"]
+    out: list[str] = []
+    for line in text.replace("```", "").replace("\\n", "\n").splitlines():
+        line = line.strip().strip("*#_").strip()
+        if m := _HEADER.match(line):
+            if out and out[-1]:
+                out.append("")
+            out.append(f"[{m.group(1)[0].upper()}{m.group(1)[1:]}]")
+        elif line or (out and out[-1]):
+            out.append(line)
+    first = next((i for i, x in enumerate(out) if x.startswith("[")), 0)
+    # Frase de abertura do modelo, como "Claro, aqui está:", não faz parte da letra.
+    if first and all(x.endswith(":") or not x for x in out[:first]):
+        out = out[first:]
+    return "\n".join(out).strip()
+
+
 async def chat(provider, messages: list[dict], draft: Composition | None) -> dict:
     system = SYSTEM
     if draft:
@@ -151,10 +175,9 @@ async def lyrics(provider, action: str, comp: Composition, selection: str, instr
         ask = f"{ACTIONS[action]}{extra}\nDados da música:\n{facts}"
         if action == "create":
             ask += "\nEstrutura: [Verso 1] com 4 linhas, [Refrão] com 4 linhas, [Verso 2] com 4 linhas, [Refrão] repetido. Cada linha é uma frase cantável."
-    text = await provider.complete(base + 'Responda só com JSON: {"lyrics": "texto com quebras de linha"}', [{"role": "user", "content": ask}],
-                                   {"type": "object", "required": ["lyrics"], "properties": {"lyrics": _str}})
-    data = parse_json(text)
-    out = str(data.get("lyrics") or "").strip() if data else ""
-    if not out:
-        raise ProviderError("O assistente não devolveu a letra em um formato válido. Tente de novo.")
+    # Texto simples, sem JSON: até modelos pequenos acertam, e as quebras de linha chegam inteiras.
+    text = await provider.complete(base + "Responda só com a letra. Não explique nada, não escreva título nem comentários.", [{"role": "user", "content": ask}])
+    out = clean_lyrics(text)
+    if not out or (action != "rewrite" and not real_lyrics(out)):
+        raise ProviderError("O assistente não devolveu uma letra utilizável. Tente de novo ou escolha um modelo maior.")
     return {"lyrics": out[:6000]}

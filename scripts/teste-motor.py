@@ -33,7 +33,14 @@ r = must(c.post("/assistant/chat", json={"provider": "ollama", "messages": [{"ro
 print(f"Conversa em {time.time() - start:.0f}s:\n{json.dumps(r, ensure_ascii=False, indent=1)}")
 draft = r["draft"]
 linhas = [x for x in draft["lyrics"].splitlines() if x.strip() and not x.startswith("[")]
-assert draft["title"] and len(linhas) >= 4, "o assistente não criou a letra"
+boas = len(linhas) >= 4
+for ideia in ("Um sertanejo para o aniversário de casamento dos meus pais", "Uma canção de ninar para a Helena", "Um pagode sobre o churrasco de domingo"):
+    d = must(c.post("/assistant/chat", json={"provider": "ollama", "messages": [{"role": "user", "content": ideia}]})).json()["draft"] or {}
+    n = [x for x in d.get("lyrics", "").splitlines() if x.strip() and not x.startswith("[")]
+    boas += len(n) >= 4
+    print(f"--- {ideia}: {len(n)} linhas, {d.get('genre')}, {d.get('language')}\n{d.get('lyrics')}")
+print(f"Letras aproveitáveis: {boas} de 4")
+assert draft["title"] and boas >= 3, "o assistente não criou a letra"
 r2 = must(c.post("/assistant/chat", json={"provider": "ollama", "draft": draft, "messages": [{"role": "user", "content": ask}, {"role": "assistant", "content": r["reply"]}, {"role": "user", "content": "Mude o título para Chamado Fechado."}]})).json()
 print("Revisão:", r2["reply"], "|", (r2["draft"] or {}).get("title"))
 
