@@ -506,7 +506,10 @@ class Studio {
   final _downloads = <String, Future<Song>>{};
 
   /// Garante o arquivo no aparelho e devolve a música atualizada.
-  Future<Song> download(Song s) => _downloads[s.id] ??= _download(s).whenComplete(() => _downloads.remove(s.id));
+  Future<Song> download(Song s) => _downloads[s.id] ??= _download(s).whenComplete(() {
+        // Sem devolver o Future removido: o whenComplete esperaria por si mesmo para sempre.
+        _downloads.remove(s.id);
+      });
   Future<Song> _download(Song s) async {
     final now = await db.song(s.id) ?? s;
     if (now.offline && File(paths.audio(now.file!)).existsSync()) return now;
