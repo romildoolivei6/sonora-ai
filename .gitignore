@@ -20,3 +20,4 @@ local.properties
 /app/android/gradle/wrapper/gradle-wrapper.jar
 GeneratedPluginRegistrant.java
 .cxx/
+/app/android/app/src/main/jniLibs/

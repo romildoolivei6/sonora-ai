@@ -37,39 +37,3 @@ List<String> sungLines(String lyrics) => [
         for (final l in s.text.split('\n'))
           if (l.trim().isNotEmpty) l.trim(),
     ];
-
-/// Próximo nome livre: Verso 1, Verso 2...
-String numberedSection(String base, List<LyricSection> existing) {
-  if (base != 'Verso') return base;
-  return 'Verso ${existing.where((s) => s.name.startsWith('Verso')).length + 1}';
-}
-
-/// Desfazer e refazer com agrupamento de digitação.
-class TextHistory {
-  TextHistory(String initial) : _items = [initial];
-  final List<String> _items;
-  var _at = 0;
-  var _last = 0;
-
-  String get current => _items[_at];
-  bool get canUndo => _at > 0;
-  bool get canRedo => _at < _items.length - 1;
-
-  void push(String value, {bool typing = false, int? now}) {
-    if (value == current) return;
-    final t = now ?? DateTime.now().millisecondsSinceEpoch;
-    final merge = typing && _at > 0 && _at == _items.length - 1 && t - _last < 900;
-    _last = typing ? t : 0;
-    if (merge) {
-      _items[_at] = value;
-      return;
-    }
-    _items.removeRange(_at + 1, _items.length);
-    _items.add(value);
-    if (_items.length > 200) _items.removeAt(0);
-    _at = _items.length - 1;
-  }
-
-  String undo() => _items[canUndo ? --_at : _at];
-  String redo() => _items[canRedo ? ++_at : _at];
-}

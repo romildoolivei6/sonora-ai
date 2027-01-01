@@ -2,7 +2,7 @@ import 'dart:math';
 
 final _random = Random.secure();
 
-/// UUID v4. Criado no aparelho para que reenviar um pedido não gere cobrança dupla.
+/// UUID v4.
 String newId() {
   final b = List.generate(16, (_) => _random.nextInt(256));
   b[6] = b[6] & 0x0f | 0x40;
@@ -63,32 +63,4 @@ int compareVersions(String a, String b) {
     if (d != 0) return d;
   }
   return 0;
-}
-
-/// Endereço do servidor normalizado, ou mensagem de erro.
-/// HTTP sem criptografia só é aceito em rede local ou VPN; na internet, exige HTTPS.
-({String? url, String? error}) checkServerUrl(String raw) {
-  var text = raw.trim();
-  if (text.isEmpty) return (url: null, error: 'Digite o endereço do servidor.');
-  if (!text.contains('://')) {
-    final host = text.split(RegExp('[/:]')).first;
-    text = '${isPrivateHost(host) ? 'http' : 'https'}://$text';
-  }
-  final uri = Uri.tryParse(text);
-  if (uri == null || uri.host.isEmpty || !['http', 'https'].contains(uri.scheme)) {
-    return (url: null, error: 'Endereço inválido. Exemplo: 192.168.0.10:8080');
-  }
-  if (uri.scheme == 'http' && !isPrivateHost(uri.host)) {
-    return (url: null, error: 'Fora da sua rede, o endereço precisa começar com https:// para proteger sua senha.');
-  }
-  final path = uri.path.replaceAll(RegExp(r'/+$'), '');
-  return (url: '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}$path', error: null);
-}
-
-bool isPrivateHost(String host) {
-  if (host == 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.ts.net')) return true;
-  final parts = host.split('.').map(int.tryParse).toList();
-  if (parts.length != 4 || parts.any((p) => p == null || p < 0 || p > 255)) return false;
-  final a = parts[0]!, b = parts[1]!;
-  return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 100 && b >= 64 && b <= 127);
 }

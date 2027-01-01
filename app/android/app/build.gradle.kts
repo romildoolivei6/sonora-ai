@@ -29,6 +29,9 @@ android {
         versionName = flutter.versionName
     }
 
+    // Os motores são executáveis: precisam ser instalados como arquivos, e não lidos de dentro do APK.
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libace_*.so"; keepDebugSymbols += "**/libllama_*.so" } }
+
     signingConfigs {
         if (keyFile.exists()) create("release") {
             storeFile = file(key.getProperty("storeFile"))
@@ -41,7 +44,7 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 }
@@ -54,7 +57,6 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.work:work-runtime:2.10.3")
 }
 
 flutter {

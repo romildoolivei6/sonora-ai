@@ -2,14 +2,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/util.dart';
+import '../ai/engines.dart';
 import '../data/models.dart';
 import '../data/state.dart';
 import '../services/cover_art.dart';
-import 'player_ui.dart';
 import 'theme.dart';
 
 extension ContextTools on BuildContext {
@@ -25,7 +23,7 @@ Future<T?> guard<T>(BuildContext context, Future<T> Function() job) async {
     return await job();
   } catch (e) {
     if (context.mounted) {
-      context.toast(switch (e) { FormatException(:final message) => message, FileSystemException() => 'Não consegui gravar o arquivo. Verifique o espaço livre.', _ => '$e'.replaceFirst('Exception: ', '') });
+      context.toast(switch (e) { AiError(:final message) => message, FileSystemException() => 'Não consegui gravar o arquivo. Verifique o espaço livre.', _ => 'Não deu certo. Tente de novo.' });
     }
     return null;
   }
@@ -72,40 +70,6 @@ class Panel extends StatelessWidget {
       );
 }
 
-class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.action, this.onAction, this.top = 28});
-  final String text;
-  final String? action;
-  final VoidCallback? onAction;
-  final double top;
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(top: top, bottom: 10),
-        child: Row(children: [
-          Expanded(child: Semantics(header: true, child: Text(text, style: display(context, 17, weight: FontWeight.w600)))),
-          if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
-        ]),
-      );
-}
-
-class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, required this.text, this.action, this.onAction});
-  final IconData icon;
-  final String title, text;
-  final String? action;
-  final VoidCallback? onAction;
-  @override
-  Widget build(BuildContext context) => Center(child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 44, color: context.colors.primary), const SizedBox(height: 16),
-          Text(title, style: display(context, 18, weight: FontWeight.w600), textAlign: TextAlign.center), const SizedBox(height: 8),
-          Text(text, textAlign: TextAlign.center, style: TextStyle(color: context.colors.onSurfaceVariant, height: 1.45, fontSize: 15)),
-          if (action != null) ...[const SizedBox(height: 20), FilledButton(onPressed: onAction, child: Text(action!))],
-        ]),
-      ));
-}
-
 class CoverImage extends ConsumerWidget {
   const CoverImage(this.song, {super.key, required this.size, this.radius = 12});
   final Song song;
@@ -115,44 +79,9 @@ class CoverImage extends ConsumerWidget {
     final drawn = CustomPaint(size: Size.square(size), painter: CoverPainter(coverSeed(song.id)));
     return ClipRRect(borderRadius: BorderRadius.circular(radius), child: SizedBox.square(dimension: size, child: song.cover == null
         ? drawn
-        : Image.file(File(ref.watch(pathsProvider).cover(song.cover!)), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true,
+        : Image.file(File(ref.watch(bootProvider).paths.cover(song.cover!)), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true,
             cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => drawn)));
   }
-}
-
-/// Aviso com ícone. Erro e atenção nunca dependem só da cor.
-class Notice extends StatelessWidget {
-  const Notice(this.text, {super.key, this.icon = Icons.info_outline, this.onTap, this.action, this.error = false});
-  final String text;
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String? action;
-  final bool error;
-  @override
-  Widget build(BuildContext context) => Panel(
-        onTap: onTap, padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), color: context.colors.surfaceContainerHigh,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(error ? Icons.error_outline : icon, size: 20, color: error ? context.colors.error : context.colors.secondary), const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(text, style: const TextStyle(height: 1.4, fontSize: 14)),
-            if (action != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(action!, style: TextStyle(color: context.colors.primary, fontWeight: FontWeight.w600))),
-          ])),
-        ]),
-      );
-}
-
-class ChoiceWrap extends StatelessWidget {
-  const ChoiceWrap({super.key, required this.options, required this.selected, required this.onChanged, this.multiple = false, this.label});
-  final List<String> options;
-  final Iterable<String> selected;
-  final bool multiple;
-  final String Function(String)? label;
-  final void Function(List<String>) onChanged;
-  @override
-  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 4, children: [
-        for (final o in options)
-          FilterChip(label: Text(label?.call(o) ?? o), selected: selected.contains(o), onSelected: (on) => onChanged(on ? [if (multiple) ...selected, o] : [...selected.where((x) => x != o)])),
-      ]);
 }
 
 Future<bool> confirm(BuildContext context, {required String title, required String text, required String action, bool danger = false}) async =>
@@ -197,7 +126,7 @@ class _TextDialogState extends State<_TextDialog> {
 
 /// Menu inferior com ações.
 Future<void> actionSheet(BuildContext context, {Widget? header, required List<(IconData, String, VoidCallback)> actions}) => showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, useSafeArea: true, useRootNavigator: true,
+      context: context, isScrollControlled: true, useSafeArea: true,
       builder: (c) => SafeArea(top: false, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (header != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: header),
             for (final (icon, label, run) in actions)
@@ -209,86 +138,23 @@ Future<void> actionSheet(BuildContext context, {Widget? header, required List<(I
           ]))),
     );
 
-/// Escolha única em uma lista, com pesquisa quando ela é longa. Permite valor próprio se [custom].
-Future<String?> pickOne(BuildContext context, {required String title, required List<String> options, String? selected, String Function(String)? label, String? custom}) =>
-    showModalBottomSheet<String>(context: context, isScrollControlled: true, useSafeArea: true, useRootNavigator: true,
-        builder: (_) => _PickSheet(title: title, options: options, selected: selected, label: label ?? (s) => s, custom: custom));
+/// Escolha única em uma lista curta.
+Future<String?> pickOne(BuildContext context, {required String title, required List<String> options, String? selected, String Function(String)? label}) => showModalBottomSheet<String>(
+      context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (c) => ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.75), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(title, style: display(c, 18, weight: FontWeight.w600))),
+            Flexible(child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 24), children: [
+              for (final o in options) ListTile(title: Text(label?.call(o) ?? o), selected: o == selected, trailing: o == selected ? Icon(Icons.check, color: c.colors.primary) : null, onTap: () => Navigator.pop(c, o)),
+            ])),
+          ])),
+    );
 
-class _PickSheet extends StatefulWidget {
-  const _PickSheet({required this.title, required this.options, this.selected, required this.label, this.custom});
-  final String title;
-  final List<String> options;
-  final String? selected, custom;
-  final String Function(String) label;
-  @override
-  State<_PickSheet> createState() => _PickSheetState();
-}
+void openPage(BuildContext context, Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-class _PickSheetState extends State<_PickSheet> {
-  var _q = '';
-  @override
-  Widget build(BuildContext context) {
-    final shown = widget.options.where((o) => fold(widget.label(o)).contains(fold(_q))).toList();
-    return Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text(widget.title, style: display(context, 18, weight: FontWeight.w600))),
-        if (widget.options.length > 12) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Pesquisar'), onChanged: (v) => setState(() => _q = v))),
-        Flexible(child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 24), children: [
-          for (final o in shown) ListTile(title: Text(widget.label(o)), selected: o == widget.selected, trailing: o == widget.selected ? Icon(Icons.check, color: context.colors.primary) : null, onTap: () => Navigator.pop(context, o)),
-          if (widget.custom != null) ListTile(leading: const Icon(Icons.edit_outlined), title: Text(widget.custom!), onTap: () async {
-            final v = await askText(context, title: widget.custom!, action: 'Usar', initial: _q);
-            if (v != null && context.mounted) Navigator.pop(context, v);
-          }),
-        ])),
-      ]),
-    ));
-  }
-}
-
-class PickField extends StatelessWidget {
-  const PickField({super.key, required this.label, required this.value, this.onTap, this.reason});
-  final String label, value;
-  final VoidCallback? onTap;
-
-  /// Quando o motor não aceita o parâmetro, o campo fica desligado e explica por quê.
-  final String? reason;
-  @override
-  Widget build(BuildContext context) => Panel(onTap: reason == null ? onTap : null, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant)), const SizedBox(height: 2),
-          Text(reason ?? value, style: TextStyle(fontSize: reason == null ? 16 : 14, fontWeight: reason == null ? FontWeight.w500 : FontWeight.w400, color: reason == null ? null : context.colors.onSurfaceVariant)),
-        ])),
-        if (reason == null) Icon(Icons.expand_more, color: context.colors.onSurfaceVariant) else Icon(Icons.block, size: 18, color: context.colors.onSurfaceVariant),
-      ]));
-}
-
-/// Tela interna padrão, com voltar que funciona mesmo quando ela é a primeira.
 class SubPage extends StatelessWidget {
-  const SubPage({super.key, required this.title, required this.children, this.actions, this.bottom, this.onRefresh});
+  const SubPage({super.key, required this.title, required this.children});
   final String title;
   final List<Widget> children;
-  final List<Widget>? actions;
-  final Widget? bottom;
-  final Future<void> Function()? onRefresh;
   @override
-  Widget build(BuildContext context) {
-    final list = ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: children);
-    return Scaffold(
-      appBar: AppBar(title: Text(title), actions: actions, leading: const BackIcon()),
-      body: SafeArea(top: false, bottom: false, child: onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list)),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-        const MiniPlayer(),
-        SafeArea(top: false, child: bottom == null ? const SizedBox(width: double.infinity) : Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12), child: SizedBox(width: double.infinity, child: bottom))),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(title)), body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: children)));
 }
-
-class BackIcon extends StatelessWidget {
-  const BackIcon({super.key});
-  @override
-  Widget build(BuildContext context) => IconButton(tooltip: 'Voltar', icon: const Icon(Icons.arrow_back), onPressed: () => context.canPop() ? context.pop() : context.go('/'));
-}
-
-String songSubtitle(Song s) => [if (s.genre.isNotEmpty) s.genre, if (s.imported) 'Importada', if (s.version > 1) 'Versão ${s.version}', formatDuration(s.durationMs)].join(' · ');

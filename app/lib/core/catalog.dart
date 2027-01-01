@@ -1,36 +1,39 @@
-import 'package:material_ui/material_ui.dart';
+/// Estilos em português, com a descrição em inglês que o motor de música entende
+/// e as palavras que identificam o estilo em uma conversa.
+class Genre {
+  const Genre(this.name, this.tags, this.words, {this.bpm = 120});
+  final String name, tags;
+  final List<String> words;
+  final int bpm;
+}
 
 const genres = [
-  'Funk brasileiro', 'Sertanejo', 'Sertanejo universitário', 'Gospel', 'Pop', 'Rock', 'Rap', 'Trap', 'Hip-hop', 'Eletrônica', 'Forró',
-  'Piseiro', 'Pagode', 'Samba', 'Reggae', 'Jazz', 'Blues', 'Música clássica', 'Lo-fi', 'Música cinematográfica', 'Instrumental',
+  Genre('Funk', 'Brazilian funk, baile funk, tamborzão beat, heavy bass, party', ['funk', 'baile', 'batidao', 'mandelao'], bpm: 130),
+  Genre('Sertanejo universitário', 'sertanejo universitário, modern Brazilian country pop, acoustic guitar, accordion, catchy chorus', ['sertanejo universitario', 'universitario', 'arrocha', 'sofrencia'], bpm: 128),
+  Genre('Sertanejo', 'Brazilian sertanejo, viola caipira, acoustic guitar, heartfelt duet harmonies', ['sertanejo', 'sertaneja', 'moda de viola', 'modao', 'caipira', 'viola'], bpm: 92),
+  Genre('Piseiro', 'Brazilian piseiro, electronic forró, keyboard lead, danceable', ['piseiro', 'pisadinha'], bpm: 150),
+  Genre('Forró', 'Brazilian forró, accordion, zabumba, triangle, festive', ['forro', 'baiao', 'xote', 'sao joao', 'junina', 'sanfona'], bpm: 110),
+  Genre('Pagode', 'Brazilian pagode, cavaquinho, pandeiro, tantan, warm group vocals', ['pagode'], bpm: 96),
+  Genre('Samba', 'Brazilian samba, surdo, cavaquinho, tamborim, cuíca, lively', ['samba', 'marchinha', 'carnaval'], bpm: 104),
+  Genre('Axé', 'Brazilian axé music, percussion, electric guitar, carnival energy', ['axe', 'micareta'], bpm: 140),
+  Genre('Gospel', 'contemporary gospel, worship, piano, warm pads, uplifting choir', ['gospel', 'louvor', 'adoracao', 'igreja', 'hino', 'evangelica'], bpm: 74),
+  Genre('MPB', 'Brazilian MPB, nylon guitar, soft percussion, intimate', ['mpb', 'bossa', 'bossa nova'], bpm: 90),
+  Genre('Pop', 'modern pop, catchy hook, synths, punchy drums', ['pop'], bpm: 116),
+  Genre('Rock', 'rock, electric guitars, driving drums, energetic', ['rock', 'metal', 'punk', 'guitarra'], bpm: 138),
+  Genre('Rap', 'rap, boom bap, hip-hop drums, rhythmic flow', ['rap', 'hip hop', 'hip-hop', 'boom bap'], bpm: 90),
+  Genre('Trap', 'trap, 808 bass, hi-hat rolls, dark synths', ['trap', 'drill'], bpm: 142),
+  Genre('Eletrônica', 'electronic dance music, four on the floor, synth drops', ['eletronica', 'edm', 'house', 'techno', 'dance'], bpm: 126),
+  Genre('Reggae', 'reggae, offbeat guitar skank, deep bass, laid-back', ['reggae', 'reggaeton'], bpm: 80),
+  Genre('Infantil', "children's song, playful, ukulele, glockenspiel, claps, cheerful", ['infantil', 'crianca', 'criancas', 'ninar', 'bebe'], bpm: 112),
+  Genre('Lo-fi', 'lo-fi hip hop, warm vinyl texture, mellow keys', ['lofi', 'lo-fi', 'lo fi'], bpm: 78),
+  Genre('Jazz', 'jazz, upright bass, brushed drums, saxophone', ['jazz', 'blues'], bpm: 110),
+  Genre('Clássica', 'orchestral classical music, strings, piano', ['classica', 'orquestra', 'sinfonica', 'opera'], bpm: 84),
 ];
-const popularGenres = ['Funk brasileiro', 'Sertanejo universitário', 'Piseiro', 'Pagode', 'Gospel', 'Trap', 'Pop', 'Lo-fi'];
-const moods = ['Alegre', 'Engraçado', 'Romântico', 'Emocionante', 'Triste', 'Animado', 'Calmo', 'Motivador', 'Nostálgico', 'Sombrio', 'Épico'];
-const noVocals = 'Sem vocais';
-const vocalOptions = ['Voz masculina', 'Voz feminina', 'Dueto', 'Coral', 'Voz suave', 'Voz intensa', 'Voz grave', 'Voz aguda', 'Rap', noVocals];
-const instrumentOptions = [
-  'Violão', 'Guitarra', 'Piano', 'Teclado', 'Bateria', 'Baixo', 'Percussão', 'Sintetizadores', 'Saxofone', 'Violino', 'Instrumentos eletrônicos',
-];
-const languages = {
-  'pt': 'Português', 'en': 'Inglês', 'es': 'Espanhol', 'it': 'Italiano', 'fr': 'Francês', 'de': 'Alemão', 'ja': 'Japonês', 'ko': 'Coreano',
-};
-const levels = ['Baixa', 'Média', 'Alta'];
-const sectionNames = ['Introdução', 'Verso', 'Pré-refrão', 'Refrão', 'Ponte', 'Solo', 'Encerramento'];
+const defaultGenre = 'Pop';
 
-/// Tons no formato aceito pelos motores, com o nome em português.
-final musicalKeys = {
-  for (final (en, pt) in [
-    ('C', 'Dó'), ('C#', 'Dó#'), ('D', 'Ré'), ('Eb', 'Mi♭'), ('E', 'Mi'), ('F', 'Fá'), ('F#', 'Fá#'), ('G', 'Sol'), ('Ab', 'Lá♭'), ('A', 'Lá'),
-    ('Bb', 'Si♭'), ('B', 'Si'),
-  ]) ...{'$en major': '$pt maior', '$en minor': '$pt menor'},
+const voices = {
+  'Masculina': 'male vocals', 'Feminina': 'female vocals', 'Dueto': 'male and female duet vocals', 'Sem voz': 'instrumental, no vocals',
 };
-const timeSignatures = {2: '2/4', 3: '3/4', 4: '4/4', 6: '6/8'};
+const noVoice = 'Sem voz';
 
-const accentColors = {
-  'Violeta': Color(0xFF8B5CF6),
-  'Ciano': Color(0xFF0EA5C4),
-  'Magenta': Color(0xFFDB4C9A),
-  'Âmbar': Color(0xFFD98A1F),
-  'Verde': Color(0xFF1FA971),
-  'Azul': Color(0xFF4F7BF0),
-};
+Genre genreOf(String name) => genres.firstWhere((g) => g.name == name, orElse: () => Genre(name.isEmpty ? defaultGenre : name, name.isEmpty ? 'modern pop' : name, const []));

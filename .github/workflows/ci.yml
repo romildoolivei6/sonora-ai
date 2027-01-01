@@ -1,47 +1,33 @@
 name: Sonora AI
 on:
-  push: { branches: [main] }
+  push: { branches: [main, local] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
 
 jobs:
-  backend:
+  motores:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env: { POSTGRES_PASSWORD: teste }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    timeout-minutes: 90
+    strategy:
+      matrix: { abi: [arm64-v8a, x86_64] }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-      - run: pip install -q -r backend/requirements-dev.txt
-      - run: ruff check .
-        working-directory: backend
-      - run: python -m pytest -q
-        working-directory: backend
-      - run: python -m pytest -q
-        working-directory: backend
-        env: { SONORA_TEST_DATABASE_URL: "postgresql://postgres:teste@127.0.0.1:5432/postgres" }
-      - name: Docker, do zero ao login
+      - id: guardados
+        uses: actions/cache@v4
+        with:
+          path: app/android/app/src/main/jniLibs/${{ matrix.abi }}
+          key: motores-${{ matrix.abi }}-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+      - if: steps.guardados.outputs.cache-hit != 'true'
         run: |
-          bash scripts/iniciar.sh | tee /tmp/saida
-          codigo=$(sed -n 's/^Código de instalação.*: //p' /tmp/saida)
-          curl -fsS localhost:8080/auth/register -H 'content-type: application/json' -d "{\"name\":\"T\",\"email\":\"t@t.co\",\"password\":\"senha-forte\",\"setup_code\":\"$codigo\"}" > /dev/null
-          docker compose restart sonora && sleep 5
-          curl -fsS localhost:8080/health | grep '"needs_setup":false'
-          docker compose ps
-          docker compose --profile https --profile postgres config -q
-          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config -q
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build > /dev/null
+          export ANDROID_NDK=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; echo $ANDROID_NDK
+          bash scripts/compilar-motores.sh ${{ matrix.abi }}
+      - run: ls -la app/android/app/src/main/jniLibs/${{ matrix.abi }}; file app/android/app/src/main/jniLibs/${{ matrix.abi }}/*
 
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4
@@ -52,69 +38,94 @@ jobs:
       - run: flutter test --reporter expanded
 
   apk:
+    needs: motores
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: { contents: write }
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/android/app/src/main/jniLibs/arm64-v8a
+          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          fail-on-cache-miss: true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
       # Sem a chave de assinatura: ela nunca passa pelo GitHub. A assinatura é feita depois, fora daqui.
-      - run: flutter build apk --release
-      - run: cp build/app/outputs/flutter-apk/app-release*.apk /tmp/ && flutter build apk --release --split-per-abi && find build/app/outputs -name '*.apk' | xargs ls -la
+      - run: mkdir -p /tmp/s && flutter build apk --release --target-platform android-arm64 && cp build/app/outputs/flutter-apk/app-release*.apk /tmp/s/arm64-sem-assinatura.apk
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/android/app/src/main/jniLibs/x86_64
+          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          fail-on-cache-miss: true
+      # Mesmo código para o emulador, que usa processador x86.
+      - run: rm -rf android/app/src/main/jniLibs/arm64-v8a && flutter build apk --release --target-platform android-x64 && cp build/app/outputs/flutter-apk/app-release*.apk /tmp/s/x86_64-sem-assinatura.apk
       - name: Guardar em rascunho, visível só para o dono
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p /tmp/s && cp /tmp/app-release*.apk /tmp/s/universal-sem-assinatura.apk
-          for a in arm64-v8a armeabi-v7a x86_64; do cp $(find build/app/outputs -name "app-$a-release*.apk" | head -1) /tmp/s/$a-sem-assinatura.apk; done
-          cp pubspec.lock /tmp/s/
+          cp pubspec.lock /tmp/s/; ls -la /tmp/s; unzip -l /tmp/s/arm64-sem-assinatura.apk | grep lib/
           gh release list --json tagName,isDraft -q '.[]|select(.isDraft)|.tagName' | grep '^ci-' | xargs -r -n1 gh release delete -y || true
           gh release create "ci-${{ github.run_id }}" --draft --title "ci-${{ github.run_id }}" --notes "Compilação ${{ github.sha }}" /tmp/s/*
 
   aparelho:
-    needs: apk
+    needs: [apk, app]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions: { contents: write }
     strategy:
       fail-fast: false
       matrix: { api: [31, 36] }
     steps:
       - uses: actions/checkout@v4
+      - name: Abrir espaço para os modelos
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift; df -h / | tail -1
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/android/app/src/main/jniLibs/x86_64
+          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          fail-on-cache-miss: true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - name: Backend com motor de teste
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-          pip install -q -r backend/requirements-dev.txt
-          cd backend/tests && FAKE_SECONDS=100 FAKE_POLLS=6 nohup python -c "import fakes, uvicorn; uvicorn.run(fakes.app, port=9100)" > /tmp/fakes.log 2>&1 &
-          cd backend && SONORA_DATA_DIR=/tmp/dados SONORA_SETUP_CODE=TESTE123 SONORA_OLLAMA_URL=http://127.0.0.1:9100/ollama SONORA_ACESTEP_URL=http://127.0.0.1:9100/ace nohup uvicorn sonora.main:app --host 0.0.0.0 --port 8080 > /tmp/backend.log 2>&1 &
-          for i in $(seq 40); do curl -fs localhost:8080/health && break; sleep 1; done
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: flutter pub get
         working-directory: app
-      - name: APK de release compilado nesta rodada
+      - name: APK de release desta rodada e o da versão 1.0.0
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download "ci-${{ github.run_id }}" -p x86_64-sem-assinatura.apk -O /tmp/release.apk
+        run: |
+          gh release download "ci-${{ github.run_id }}" -p x86_64-sem-assinatura.apk -O /tmp/release.apk
+          gh release download base-1.0.0 -p v1.apk -O /tmp/antigo.apk
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 4
+          ram-size: 8192M
+          disk-size: 14336M
           disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -qemu -cpu host
           working-directory: app
           script: bash ../scripts/teste-aparelho.sh
-      - if: always()
-        run: for f in /tmp/backend.log /tmp/fakes.log; do echo "== $f"; tail -n 60 $f; done
+      - name: Ouvir o que foi cantado
+        if: always()
+        run: |
+          pip install -q faster-whisper && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+          python3 - <<'P'
+          import glob, subprocess
+          from faster_whisper import WhisperModel
+          m = WhisperModel("small", compute_type="int8")
+          for f in glob.glob("app/build/telas/*.mp3"):
+              r = subprocess.run(["ffmpeg", "-hide_banner", "-i", f, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
+              print("==", f, [x.strip() for x in r.splitlines() if "I:" in x or "Duration" in x or "title" in x][-3:])
+              s, i = m.transcribe(f); print(i.language, round(i.language_probability, 2), " / ".join(x.text.strip() for x in s))
+          P
       - name: Guardar as telas
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }

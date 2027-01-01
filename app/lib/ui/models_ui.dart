@@ -1,0 +1,123 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../ai/models.dart';
+import '../core/util.dart';
+import '../data/state.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+const fitText = {Fit.good: 'Roda bem neste celular', Fit.tight: 'No limite da memória deste celular', Fit.no: 'Não cabe na memória deste celular'};
+
+int _files(Iterable<AiModel> models, int Function(ModelFile) value) => {for (final m in models) for (final f in m.files) f.name: f}.values.fold(0, (n, f) => n + value(f));
+
+/// Andamento do download, igual no começo, na conversa e na lista de modelos.
+class DownloadCard extends ConsumerWidget {
+  const DownloadCard({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final w = ref.watch(studioProvider), studio = ref.read(studioProvider.notifier);
+    if (!w.downloading) return const SizedBox.shrink();
+    final models = [for (final id in w.queue) modelById(id)!], total = _files(models, (f) => f.size), done = _files(models, (f) => studio.downloader.has(f) ? f.size : w.got[f.name] ?? 0);
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(w.verifying ? 'Conferindo o arquivo...' : 'Baixando ${models.first.name}', style: const TextStyle(fontWeight: FontWeight.w600))),
+        TextButton(onPressed: studio.pauseDownload, child: const Text('Pausar')),
+      ]),
+      LinearProgressIndicator(value: w.verifying ? null : done / total, minHeight: 6, borderRadius: BorderRadius.circular(4)), const SizedBox(height: 8),
+      Text('${formatBytes(done)} de ${formatBytes(total)}', style: TextStyle(color: context.colors.onSurfaceVariant)),
+    ]));
+  }
+}
+
+/// Primeira abertura: o aplicativo olha o celular, escolhe os modelos e baixa.
+class SetupScreen extends ConsumerStatefulWidget {
+  const SetupScreen({super.key});
+  @override
+  ConsumerState<SetupScreen> createState() => _SetupScreenState();
+}
+
+class _SetupScreenState extends ConsumerState<SetupScreen> {
+  var _withLyrics = true;
+
+  void _enter() => ref.read(settingsProvider.notifier).set('ready', '1');
+
+  @override
+  Widget build(BuildContext context) {
+    final d = ref.watch(bootProvider).device, studio = ref.read(studioProvider.notifier), w = ref.watch(studioProvider), muted = TextStyle(color: context.colors.onSurfaceVariant, height: 1.45, fontSize: 15);
+    final music = d.best(ModelKind.music), lyrics = d.best(ModelKind.lyrics), chosen = [?music, if (_withLyrics) ?lyrics];
+    final need = studio.downloader.missing(chosen.expand((m) => m.files)), space = need / 1048576 + 800 <= d.freeMb;
+    Widget row(IconData icon, AiModel m, String use) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: context.colors.primary), const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(use, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)), Text('${m.name}, ${formatBytes(m.size)}', style: muted)])),
+        ]));
+    return Scaffold(body: SafeArea(child: Column(children: [
+      Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(24, 40, 24, 16), children: [
+        const Align(alignment: Alignment.centerLeft, child: Logo(size: 72)), const SizedBox(height: 28),
+        Text('Música com IA,\ndentro do seu celular', style: display(context, 27)), const SizedBox(height: 12),
+        Text('Sem conta, sem assinatura e sem internet depois do download. Nada do que você escreve sai do aparelho.', style: muted), const SizedBox(height: 24),
+        Panel(key: const Key('celular'), child: Row(children: [Icon(Icons.smartphone, color: context.colors.secondary), const SizedBox(width: 14), Expanded(child: Text('${d.name}\n${d.ramGb} GB de memória, ${formatBytes(d.freeMb * 1048576)} livres', style: const TextStyle(height: 1.45)))])),
+        const SizedBox(height: 20),
+        if (music == null)
+          Text(d.level == 0 ? 'O processador deste celular não tem as instruções que os modelos de música exigem.' : 'Este celular não tem memória suficiente para os modelos de música. É preciso ter pelo menos 4 GB.', style: const TextStyle(height: 1.45, fontSize: 16))
+        else ...[
+          Text('Melhor versão para ele', style: display(context, 17, weight: FontWeight.w600)), const SizedBox(height: 6),
+          row(Icons.graphic_eq, music, 'Cria e canta a música'),
+          if (lyrics != null) ...[
+            if (_withLyrics) row(Icons.edit_outlined, lyrics, 'Escreve a letra para você'),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Escrever letras com IA'), subtitle: const Text('Desligue se você só vai usar letras prontas'), value: _withLyrics, onChanged: w.downloading ? null : (v) => setState(() => _withLyrics = v)),
+          ],
+          if (d.fit(music) == Fit.tight) Text('Este celular está no limite. Feche os outros aplicativos antes de gerar.', style: muted),
+        ],
+        if (w.downloading) const Padding(padding: EdgeInsets.only(top: 12), child: DownloadCard()),
+        if (w.downloadError != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(w.downloadError!, style: TextStyle(color: context.colors.error, height: 1.4))),
+        if (!space && !w.downloading) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Falta espaço: são necessários ${formatBytes(need + 800 * 1048576)} livres.', style: TextStyle(color: context.colors.error))),
+      ])),
+      Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (music != null && !w.downloading && need > 0) ...[
+          FilledButton(key: const Key('baixar'), onPressed: space ? () => studio.download(chosen) : null, child: Text('${w.downloadError == null ? 'Baixar' : 'Continuar'} (${formatBytes(need)})')), const SizedBox(height: 4),
+          Text('Use o Wi-Fi.', textAlign: TextAlign.center, style: muted),
+        ],
+        if (w.downloading || (music != null && need == 0)) FilledButton(key: const Key('entrar'), onPressed: _enter, child: Text(need == 0 ? 'Começar' : 'Ir para a conversa enquanto baixa')),
+        if (!w.downloading && need > 0 || music == null) TextButton(key: const Key('depois'), onPressed: _enter, child: const Text('Agora não')),
+      ])),
+    ])));
+  }
+}
+
+class ModelsScreen extends ConsumerWidget {
+  const ModelsScreen({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = ref.watch(bootProvider).device, w = ref.watch(studioProvider), studio = ref.read(studioProvider.notifier), muted = TextStyle(color: context.colors.onSurfaceVariant, height: 1.4);
+    ref.watch(settingsProvider);
+    return SubPage(title: 'Modelos de IA', children: [
+      Text('${d.name}, ${d.ramGb} GB de memória e ${formatBytes(d.freeMb * 1048576)} livres ao abrir o aplicativo.', style: muted), const SizedBox(height: 14),
+      const DownloadCard(),
+      if (w.downloadError != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(w.downloadError!, style: TextStyle(color: context.colors.error, height: 1.4))),
+      for (final (kind, title) in [(ModelKind.music, 'Música'), (ModelKind.lyrics, 'Letras')]) ...[
+        Padding(padding: const EdgeInsets.only(top: 22, bottom: 10), child: Text(title, style: display(context, 18, weight: FontWeight.w600))),
+        for (final m in aiModels.where((m) => m.kind == kind)) Padding(padding: const EdgeInsets.only(bottom: 12), child: Builder(builder: (context) {
+          final fit = d.fit(m), ready = studio.downloader.ready(m), using = studio.active(kind)?.id == m.id, best = d.best(kind)?.id == m.id, need = studio.downloader.missing(m.files);
+          return Panel(key: Key('modelo_${m.id}'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
+              if (using) Text('Em uso', style: TextStyle(color: context.colors.primary, fontWeight: FontWeight.w600)) else if (best) Text('Recomendado', style: TextStyle(color: context.colors.secondary, fontWeight: FontWeight.w600)),
+            ]), const SizedBox(height: 4),
+            Text(m.about, style: const TextStyle(height: 1.4)), const SizedBox(height: 6),
+            Row(children: [Icon(switch (fit) { Fit.good => Icons.check_circle_outline, Fit.tight => Icons.warning_amber_rounded, Fit.no => Icons.block }, size: 18, color: fit == Fit.good ? context.colors.primary : fit == Fit.no ? context.colors.error : context.colors.onSurfaceVariant), const SizedBox(width: 6), Expanded(child: Text(fitText[fit]!, style: muted))]),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              if (!ready && !w.queue.contains(m.id)) TextButton.icon(icon: const Icon(Icons.download, size: 20), label: Text('Baixar ${formatBytes(need)}'), onPressed: fit == Fit.no ? null : () => studio.download([m])),
+              if (w.queue.contains(m.id)) const TextButton(onPressed: null, child: Text('Na fila de download')),
+              if (ready && !using) TextButton(onPressed: () => ref.read(settingsProvider.notifier).set('model_${kind.name}', m.id), child: const Text('Usar este')),
+              if (ready) TextButton(onPressed: w.generating != null || w.composing != null ? null : () async {
+                if (await confirm(context, title: 'Apagar modelo?', text: 'Para usar ${m.name} de novo, será preciso baixar outra vez.', action: 'Apagar', danger: true)) await studio.deleteModel(m);
+              }, child: const Text('Apagar')),
+            ]),
+          ]));
+        })),
+      ],
+    ]);
+  }
+}

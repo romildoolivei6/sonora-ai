@@ -1,0 +1,202 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../ai/composer.dart';
+import '../ai/models.dart';
+import '../core/catalog.dart';
+import '../core/util.dart';
+import '../data/models.dart';
+import '../data/state.dart';
+import 'models_ui.dart';
+import 'pages.dart';
+import 'song_card.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key});
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final _text = TextEditingController(), _focus = FocusNode();
+  static const _examples = ['Um funk engraçado sobre um analista de TI que saiu de férias', 'Sertanejo para os 40 anos de casamento dos meus pais', 'Uma música infantil para a Helena, que faz 5 anos'];
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final t = _text.text;
+    if (t.trim().isEmpty) return;
+    _text.clear();
+    _focus.unfocus();
+    ref.read(studioProvider.notifier).send(t);
+  }
+
+  void _new() {
+    ref.read(openProjectProvider.notifier).open(null);
+    _text.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = ref.watch(openProjectProvider), messages = id == null ? const <ChatMessage>[] : ref.watch(messagesProvider(id)).value ?? const [], w = ref.watch(studioProvider);
+    final tasks = {for (final t in ref.watch(tasksProvider).value ?? const <GenTask>[]) t.id: t}, songs = {for (final s in ref.watch(songsProvider).value ?? const <Song>[]) s.taskId: s};
+    final lastDraft = messages.where((m) => m.draft != null).lastOrNull?.id, composing = w.composing != null && w.composing == id, studio = ref.read(studioProvider.notifier);
+    final missing = studio.active(ModelKind.music) == null;
+    return Scaffold(
+      body: SafeArea(child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [
+          const Logo(size: 30), const SizedBox(width: 10), Expanded(child: Text('Sonora', style: display(context, 20))),
+          OutlinedButton.icon(key: const Key('nova_musica'), style: OutlinedButton.styleFrom(minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: _new, icon: const Icon(Icons.add, size: 20), label: const Text('Nova música')),
+          IconButton(key: const Key('menu'), tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => openMenu(context, ref)),
+        ])),
+        if (missing || w.downloading) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: w.downloading ? const DownloadCard() : Panel(onTap: () => openPage(context, const ModelsScreen()), child: Row(children: [
+          Icon(Icons.download, color: context.colors.primary), const SizedBox(width: 12), Expanded(child: Text(w.downloadError ?? 'Baixe o modelo de música para começar.', style: const TextStyle(height: 1.4))), Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
+        ]))),
+        Expanded(child: messages.isEmpty && !composing
+            ? Center(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 12, 24, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Que música vamos fazer?', style: display(context, 26)), const SizedBox(height: 10),
+                Text('Conte a ideia ou cole uma letra pronta.', style: TextStyle(fontSize: 16, color: context.colors.onSurfaceVariant)), const SizedBox(height: 22),
+                for (final e in _examples) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(onTap: () {
+                  _text.text = e;
+                  _focus.requestFocus();
+                }, child: SizedBox(width: double.infinity, child: Text(e, style: const TextStyle(height: 1.4))))),
+              ])))
+            : ListView(reverse: true, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+                if (composing) _Composing(w.partial),
+                for (final m in messages.reversed) Padding(key: ValueKey(m.id), padding: const EdgeInsets.only(bottom: 14), child: switch (m.role) {
+                  'task' => songs[m.taskId] != null ? SongCard(songs[m.taskId]!) : tasks[m.taskId] == null ? const SizedBox.shrink() : TaskCard(tasks[m.taskId]!),
+                  'error' => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Icons.error_outline, color: context.colors.error), const SizedBox(width: 10), Expanded(child: Text(m.content, style: const TextStyle(height: 1.4)))]),
+                      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: w.composing != null ? null : () => studio.retry(id!), child: const Text('Tentar de novo'))),
+                    ])),
+                  _ => _Bubble(m, projectId: id!, editable: m.id == lastDraft),
+                }),
+              ])),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 6, 10, 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(child: TextField(key: const Key('mensagem'), controller: _text, focusNode: _focus, minLines: 1, maxLines: 7, textCapitalization: TextCapitalization.sentences, inputFormatters: [LengthLimitingTextInputFormatter(6000)], decoration: const InputDecoration(hintText: 'Descreva ou cole a letra'))),
+          const SizedBox(width: 6),
+          if (composing) IconButton.filledTonal(key: const Key('parar'), tooltip: 'Parar', constraints: const BoxConstraints.tightFor(width: 50, height: 50), onPressed: studio.cancelCompose, icon: const Icon(Icons.stop_rounded))
+          else ListenableBuilder(listenable: _text, builder: (_, _) => IconButton.filled(key: const Key('enviar'), tooltip: 'Enviar', constraints: const BoxConstraints.tightFor(width: 50, height: 50), onPressed: w.composing != null || _text.text.trim().isEmpty ? null : _send, icon: const Icon(Icons.arrow_upward))),
+        ])),
+      ])),
+    );
+  }
+}
+
+class _Composing extends StatelessWidget {
+  const _Composing(this.partial);
+  final String partial;
+  @override
+  Widget build(BuildContext context) {
+    final i = partial.toLowerCase().indexOf('letra:'), text = i < 0 ? '' : partial.substring(i + 6).replaceAll('*', '').trim();
+    return Padding(padding: const EdgeInsets.only(bottom: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5)), const SizedBox(width: 12), Text('Escrevendo a letra...', style: TextStyle(color: context.colors.onSurfaceVariant))]),
+      if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(child: SizedBox(width: double.infinity, child: Text(text, style: const TextStyle(height: 1.55))))),
+    ]));
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble(this.m, {required this.projectId, required this.editable});
+  final ChatMessage m;
+  final String projectId;
+  final bool editable;
+  @override
+  Widget build(BuildContext context) => m.role == 'user'
+      ? Align(alignment: Alignment.centerRight, child: Container(constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.84), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(color: context.colors.primaryContainer, borderRadius: BorderRadius.circular(18)), child: SelectableText(m.content, style: const TextStyle(fontSize: 16, height: 1.4))))
+      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (m.content.isNotEmpty) SelectableText(m.content, style: const TextStyle(fontSize: 16, height: 1.45)),
+          if (m.draft != null) Padding(padding: const EdgeInsets.only(top: 10), child: DraftCard(m.draft!, projectId: projectId, editable: editable)),
+        ]);
+}
+
+/// A música antes de gerar: letra e três escolhas.
+class DraftCard extends ConsumerWidget {
+  const DraftCard(this.d, {super.key, required this.projectId, required this.editable});
+  final Draft d;
+  final String projectId;
+  final bool editable;
+
+  static const _lengths = {0: 'Automática', 30: 'Prévia de 30 s', 60: '1 minuto', 90: '1 min 30 s', 120: '2 minutos', 180: '3 minutos', 240: '4 minutos'};
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final w = ref.watch(studioProvider), studio = ref.read(studioProvider.notifier), muted = TextStyle(color: context.colors.onSurfaceVariant, height: 1.4);
+    ref.watch(settingsProvider);
+    final minutes = (studio.estimateSeconds(d) / 60).ceil();
+    Widget choice(String key, String label, String value, Future<Map<String, dynamic>?> Function() pick) => Padding(padding: const EdgeInsets.only(right: 8, bottom: 4), child: ActionChip(key: Key(key), label: Text('$label: $value'), onPressed: () async {
+          final v = await pick();
+          if (v != null) await studio.editDraft(projectId, v);
+        }));
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(d.title.isEmpty ? 'Sem título' : d.title, style: display(context, 19, weight: FontWeight.w600))),
+        if (editable) IconButton(key: const Key('editar'), tooltip: 'Editar título e letra', icon: const Icon(Icons.edit_outlined), onPressed: () => openPage(context, EditScreen(d, projectId: projectId))),
+      ]),
+      if (d.lyrics.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText(d.lyrics, style: const TextStyle(height: 1.6, fontSize: 15.5))),
+      if (editable) ...[
+        const SizedBox(height: 16),
+        Wrap(children: [
+          choice('estilo', 'Estilo', d.genre, () async {
+            final g = await pickOne(context, title: 'Estilo', options: [for (final g in genres) g.name], selected: d.genre);
+            return g == null ? null : {'genre': g, 'bpm': null};
+          }),
+          choice('voz', 'Voz', d.voice, () async {
+            final v = await pickOne(context, title: 'Voz', options: [...voices.keys.where((v) => v != noVoice || d.lyrics.isEmpty)], selected: d.voice);
+            return v == null ? null : {'voice': v};
+          }),
+          choice('duracao', 'Duração', d.durationS == 0 ? formatDuration(durationOf(d) * 1000) : _lengths[d.durationS] ?? formatDuration(d.durationS * 1000), () async {
+            final v = await pickOne(context, title: 'Duração', options: [for (final k in _lengths.keys) '$k'], selected: '${d.durationS}', label: (k) => k == '0' ? 'Automática, ${formatDuration(durationOf(d.withFields({'duration_s': 0})) * 1000)}' : _lengths[int.parse(k)]!);
+            return v == null ? null : {'duration_s': int.parse(v)};
+          }),
+        ]),
+        if (isPreview(d)) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Nesta duração, só o começo da letra é cantado.', style: muted)),
+        const SizedBox(height: 12),
+        FilledButton.icon(key: const Key('gerar'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), icon: const Icon(Icons.graphic_eq), label: const Text('Gerar música'), onPressed: w.generating != null || w.composing != null ? null : () => studio.generate(projectId, d)),
+        const SizedBox(height: 8),
+        Text(w.generating != null ? 'Espere a música atual terminar.' : 'Leva cerca de $minutes min neste celular${studio.calibrated ? '' : ' (estimativa)'}.', key: const Key('tempo'), style: muted),
+      ],
+    ]));
+  }
+}
+
+class EditScreen extends ConsumerStatefulWidget {
+  const EditScreen(this.d, {super.key, required this.projectId});
+  final Draft d;
+  final String projectId;
+  @override
+  ConsumerState<EditScreen> createState() => _EditScreenState();
+}
+
+class _EditScreenState extends ConsumerState<EditScreen> {
+  late final _title = TextEditingController(text: widget.d.title), _lyrics = TextEditingController(text: widget.d.lyrics);
+  @override
+  void dispose() {
+    _title.dispose();
+    _lyrics.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Editar'), actions: [
+          TextButton(key: const Key('salvar'), onPressed: () async {
+            await ref.read(studioProvider.notifier).editDraft(widget.projectId, {'title': _title.text.trim(), 'lyrics': cleanLyrics(_lyrics.text)});
+            if (context.mounted) Navigator.pop(context);
+          }, child: const Text('Salvar')),
+        ]),
+        body: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), child: Column(children: [
+          TextField(key: const Key('titulo'), controller: _title, maxLength: 60, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Título', counterText: '')), const SizedBox(height: 12),
+          Expanded(child: TextField(key: const Key('letra'), controller: _lyrics, expands: true, maxLines: null, textAlignVertical: TextAlignVertical.top, textCapitalization: TextCapitalization.sentences, inputFormatters: [LengthLimitingTextInputFormatter(6000)], style: const TextStyle(height: 1.6, fontSize: 16), decoration: const InputDecoration(labelText: 'Letra', alignLabelWithHint: true, helperText: 'Separe as partes com [Verso 1], [Refrão] e [Ponte].'))),
+        ]))),
+      );
+}

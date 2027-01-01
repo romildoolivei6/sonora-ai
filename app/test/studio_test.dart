@@ -1,182 +1,186 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sonora_ai/data/api.dart';
-import 'package:sonora_ai/data/models.dart';
+import 'package:sonora_ai/ai/downloader.dart';
+import 'package:sonora_ai/ai/engines.dart';
+import 'package:sonora_ai/ai/models.dart';
 import 'package:sonora_ai/data/state.dart';
 
 import 'helpers.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late FakeServer server;
-  late Boot boot;
-  late ProviderContainer c;
-  Studio studio() => c.read(studioProvider);
+  HttpOverrides.global = null; // os testes falam com servidores locais de verdade
+  setUp(mockPlugins);
 
-  setUp(() async {
-    HttpOverrides.global = null; // o ambiente de testes do Flutter bloqueia a rede por padrão
-    mockPlugins();
-    server = await FakeServer.start();
-    boot = await testBoot(servers: [server.config], session: server.session);
-    c = containerFor(boot);
-    c.listen(serverProvider, (_, _) {});
-  });
-  tearDown(() async {
-    studio().pause();
-    c.dispose();
-    await server.http.close(force: true);
-  });
-
-  Future<void> until(Future<bool> Function() ok) async {
-    for (var i = 0; i < 200; i++) {
-      if (await ok()) return;
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+  Future<(ProviderContainer, Studio)> start({String music = '', String? answer, List<String> models = const ['ace-q4', 'gemma-e2b']}) async {
+    final b = await testBoot(on: device(libDir: fakeEngines(music: music, answer: answer).path)), c = containerFor(b);
+    for (final m in models) {
+      fakeModel(b, m);
     }
-    fail('tempo esgotado');
+    addTearDown(() async {
+      await c.read(studioProvider.notifier).lyrics.stop();
+      c.dispose();
+      await b.db.db.close();
+      Directory(b.paths.docs).parent.deleteSync(recursive: true);
+    });
+    return (c, c.read(studioProvider.notifier));
   }
 
-  test('gera, baixa e guarda a música', () async {
-    await studio().resume();
-    expect(c.read(musicProblemProvider), isNull);
-    final p = await boot.db.createProject(draft: draft);
-    await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    await until(() async => (await boot.db.songs()).any((s) => s.offline));
-    final s = (await boot.db.songs()).single;
-    expect((s.title, s.projectId, s.serverId, s.genre), ('Férias do TI', p.id, 's1', 'Funk brasileiro'));
-    expect(File(boot.paths.audio(s.file!)).readAsBytesSync(), [1, 2, 3, 4]);
-    expect(File(boot.paths.cover(s.cover!)).lengthSync(), greaterThan(1000));
-    expect((await boot.db.task(s.taskId))!.status, 'completed');
-    expect(c.read(noticesProvider)!.text, contains('está pronta'));
-    expect((await boot.db.messages(p.id)).single.taskId, s.taskId);
+  test('da ideia à música pronta, só com os motores do celular', () async {
+    final (c, s) = await start();
+    await s.send('Um funk sobre as férias do Romildo');
+    final id = c.read(openProjectProvider)!;
+    var m = await s.db.messages(id);
+    expect(m.map((x) => x.role), ['user', 'assistant'], reason: m.map((x) => x.content).join(' | '));
+    expect(m.last.draft!.title, 'Férias do Romildo');
+
+    await s.send('pode gerar');
+    final song = (await s.db.songs()).single;
+    expect((song.title, song.projectId, song.model), ('Férias do Romildo', id, 'ACE-Step 1.5 Leve'));
+    expect(File(s.paths.audio(song.file!)).lengthSync(), greaterThan(4000));
+    expect(File(s.paths.cover(song.cover!)).existsSync(), isTrue);
+    m = await s.db.messages(id);
+    expect(m.last.taskId, song.taskId);
+    expect((await s.db.tasks()).single.status, 'completed');
+    expect(c.read(studioProvider).generating, isNull);
+    expect(s.calibrated, isTrue, reason: 'a próxima previsão usa a velocidade deste celular');
+    expect(nativeCalls.map((x) => x.method), containsAllInOrder(['working', 'finished', 'idle']));
+
+    await s.save(song);
+    expect((nativeCalls.last.method, (nativeCalls.last.arguments as Map)['name']), ('saveToDownloads', 'Férias do Romildo.mp3'));
+    await s.share(song);
+    expect(File((nativeCalls.last.arguments as Map)['path'] as String).existsSync(), isTrue);
+    await s.delete(song);
+    expect(await s.db.songs(), isEmpty);
+    expect(File(s.paths.audio(song.file!)).existsSync(), isFalse);
   });
 
-  test('queda de rede no envio não duplica o pedido', () async {
-    await studio().resume();
-    server.dropPosts = 1;
-    final p = await boot.db.createProject(draft: draft);
-    final t = await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    expect((await boot.db.task(t.id))!.status, 'sending');
-    await studio().syncTasks();
-    expect((await boot.db.task(t.id))!.status, 'completed');
-    expect(server.tasks, hasLength(1));
-    expect(server.calls.where((x) => x == 'POST /generations'), hasLength(1));
+  test('letra pronta dispensa o modelo de letras', () async {
+    final (c, s) = await start(models: ['ace-q4']);
+    await s.send('Um samba sobre a praia');
+    expect((await s.db.messages(c.read(openProjectProvider)!)).last.content, contains('baixe um modelo de letras'));
+    await s.send('Faz um samba com voz feminina com essa letra:\n$lyrics');
+    final id = c.read(openProjectProvider)!, d = (await s.db.messages(id)).last.draft!;
+    expect((d.genre, d.voice, d.lyrics), ('Samba', 'Feminina', lyrics));
+    await s.send('muda para pagode');
+    expect((await s.db.project(id))!.draft.genre, 'Pagode');
+    expect((await s.db.project(id))!.draft.lyrics, lyrics);
+    await s.editDraft(id, {'duration_s': 30});
+    await s.generate(id, (await s.db.project(id))!.draft);
+    expect((await s.db.songs()).single.durationMs, 30000);
   });
 
-  test('pedido antigo que nunca chegou falha sem ser enviado tarde', () async {
-    await boot.db.saveTask(const GenTask(id: 't', projectId: 'p', serverId: 's1', provider: 'ace_step', status: 'sending', request: draft, createdAt: 1));
-    await studio().resume();
-    final t = (await boot.db.task('t'))!;
-    expect(t.status, 'failed');
-    expect(t.error, contains('Nada foi cobrado'));
-    expect(server.calls, isNot(contains('POST /generations')));
+  test('cancelar encerra o motor e não cria música', () async {
+    final (c, s) = await start(music: 'sleep 30');
+    final id = await s.db.createProject('x'), clock = Stopwatch()..start(), run = s.generate(id, draft);
+    while (c.read(studioProvider).progress.fraction < 0.4) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    s.cancelGeneration();
+    await run;
+    expect(clock.elapsed.inSeconds, lessThan(10));
+    expect((await s.db.tasks()).single.status, 'cancelled');
+    expect(await s.db.songs(), isEmpty);
   });
 
-  test('recusa do servidor aparece na tarefa', () async {
-    await studio().resume();
-    server.failWith = 422;
-    final p = await boot.db.createProject(draft: draft);
-    final t = await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    expect((t.status, t.error), ('failed', 'Recusado'));
+  test('falhas do motor aparecem explicadas', () async {
+    final (_, s) = await start(music: r'kill -9 $$');
+    final id = await s.db.createProject('x');
+    await s.generate(id, draft);
+    expect((await s.db.tasks()).single.error, contains('memória'));
+    final (_, t) = await start(music: 'echo "[GGUF] FATAL: cannot load x" >&2; exit 1');
+    final id2 = await t.db.createProject('x');
+    await t.generate(id2, draft);
+    expect((await t.db.tasks()).single.error, contains('baixe de novo'));
   });
 
-  test('tarefa é retomada depois de fechar o aplicativo', () async {
-    await studio().resume();
-    server.status = 'generating';
-    final p = await boot.db.createProject(draft: draft);
-    final t = await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    expect(t.status, 'generating');
-    studio().pause();
-    c.dispose();
-    server.status = 'completed';
-    c = containerFor(Boot(db: boot.db, paths: boot.paths, player: boot.player, tokens: boot.tokens, settings: boot.settings, servers: [server.config], session: server.session));
-    c.listen(serverProvider, (_, _) {});
-    await studio().resume();
-    expect((await boot.db.task(t.id))!.status, 'completed');
+  test('resposta sem letra vira erro com nova tentativa, e não letra inventada', () async {
+    final (c, s) = await start(answer: 'Claro! Como posso ajudar?');
+    await s.send('Uma música');
+    final id = c.read(openProjectProvider)!;
+    expect((await s.db.messages(id)).last.role, 'error');
+    await s.retry(id);
+    expect((await s.db.messages(id)).where((m) => m.role == 'error').length, 1);
   });
 
-  test('download interrompido não deixa arquivo quebrado', () async {
-    c.read(settingsProvider.notifier).set('auto_download', 'off');
-    server.truncate = true;
-    await studio().resume();
-    final p = await boot.db.createProject(draft: draft);
-    await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    final s = (await boot.db.songs()).single;
-    await expectLater(studio().download(s), throwsA(isA<ApiError>()));
-    expect(Directory('${boot.paths.docs}/audio').listSync(), isEmpty);
-    expect((await boot.db.songs()).single.offline, isFalse);
-    server.truncate = false;
-    expect((await studio().download(s)).offline, isTrue);
+  test('conversa da versão 1 continua abrindo', () async {
+    final b = await testBoot(), db = b.db;
+    await db.db.insert('servers', {'id': 's', 'name': 'n', 'url': 'u', 'kind': 'own', 'timeout_s': 5, 'is_default': 1});
+    await db.db.insert('projects', {'id': 'p', 'title': 'Antigo', 'created_at': 1, 'updated_at': 1, 'draft': jsonEncode({'title': 'Antigo', 'genre': 'Funk brasileiro', 'vocals': ['Voz feminina'], 'instruments': ['Baixo'], 'lyrics': lyrics, 'duration_s': 60})});
+    await db.db.insert('tasks', {'id': 't', 'project_id': 'p', 'server_id': 's', 'provider': 'ace_step', 'status': 'generating', 'error': '', 'warning': '', 'maybe_charged': 0, 'request': '{}', 'watch_token': '', 'created_at': 1});
+    await db.cleanUp();
+    final p = (await db.project('p'))!;
+    expect((p.draft.genre, p.draft.voice, p.draft.lyrics), ('Funk', 'Feminina', lyrics));
+    expect((await db.tasks()).single.status, 'failed');
+    expect(await db.db.query('servers'), isEmpty);
+    await db.db.close();
   });
 
-  test('renova a sessão uma única vez com pedidos simultâneos', () async {
-    server.access = 'novo';
-    final api = c.read(serverProvider.notifier).api!;
-    await Future.wait([for (var i = 0; i < 5; i++) api.providers()]);
-    expect(server.refreshes, 1);
-    expect((boot.tokens as MemoryTokens).data['sessao_s1'], contains(server.refresh));
+  group('download', () {
+    late HttpServer http;
+    late List<int> bytes;
+    late Directory dir;
+    final ranges = <String?>[];
+    var cut = 0;
+    setUp(() async {
+      bytes = List.generate(900000, (_) => Random(1).nextInt(256));
+      dir = Directory.systemTemp.createTempSync('baixar');
+      ranges.clear();
+      cut = 0;
+      http = await HttpServer.bind('127.0.0.1', 0);
+      http.listen((r) async {
+        final range = r.headers.value('range'), from = range == null ? 0 : int.parse(RegExp(r'\d+').firstMatch(range)!.group(0)!);
+        ranges.add(range);
+        r.response.statusCode = range == null ? 200 : 206;
+        r.response.contentLength = bytes.length - from;
+        if (cut-- > 0) {
+          final s = await r.response.detachSocket();
+          s.add(bytes.sublist(from, from + 300000));
+          await s.flush();
+          return s.destroy();
+        }
+        r.response.add(bytes.sublist(from));
+        await r.response.close();
+      });
+    });
+    tearDown(() async {
+      await http.close(force: true);
+      dir.deleteSync(recursive: true);
+    });
+
+    test('retoma depois de cair e confere o arquivo', () async {
+      cut = 1;
+      final f = fileOf('m.gguf', bytes), d = Downloader(dir, urlOf: (_) => 'http://127.0.0.1:${http.port}/m');
+      var last = 0;
+      await d.fetch(f, onBytes: (n) => last = n);
+      expect(last, bytes.length);
+      expect(ranges.length, 2);
+      expect(ranges.last, startsWith('bytes='));
+      expect(d.has(f), isTrue);
+      expect(d.part(f).existsSync(), isFalse);
+    });
+
+    test('arquivo adulterado é recusado e apagado', () async {
+      final good = fileOf('m.gguf', bytes), f = ModelFile('m.gguf', 'x', good.size, 'f' * 64), d = Downloader(dir, urlOf: (_) => 'http://127.0.0.1:${http.port}/m');
+      await expectLater(d.fetch(f, onBytes: (_) {}), throwsA(isA<AiError>()));
+      expect(dir.listSync(), isEmpty);
+    });
   });
 
-  test('sessão encerrada pede novo acesso', () async {
-    server.access = 'novo';
-    server.refresh = 'outro';
-    await studio().resume();
-    expect(c.read(serverProvider).session, isNull);
-    expect(c.read(musicProblemProvider), contains('Entre na sua conta'));
-  });
-
-  test('conversa atualiza o rascunho e guarda erro com nova tentativa', () async {
-    await studio().resume();
-    final p = await boot.db.createProject(draft: const Composition(versions: 2));
-    await studio().send(p.id, 'Um funk de TI');
-    final saved = (await boot.db.project(p.id))!;
-    expect((saved.title, saved.draft.lyrics, saved.draft.versions), ('Férias do TI', lyrics, 2));
-    expect((await boot.db.lyricsVersions(p.id)).single.label, 'Um funk de TI');
-    server.failWith = 502;
-    await studio().send(p.id, 'Mude');
-    expect((await boot.db.messages(p.id)).last.role, 'error');
-    server.failWith = null;
-    server.chat = {'reply': 'Pronto', 'draft': null};
-    await studio().send(p.id, '');
-    expect((await boot.db.messages(p.id)).map((m) => m.role), ['user', 'assistant', 'user', 'assistant']);
-  });
-
-  test('apagar de vez sem internet apaga no servidor na volta', () async {
-    await studio().resume();
-    final p = await boot.db.createProject(draft: draft);
-    await studio().submit(p.id, draft, c.read(chosenProvider('music'))!);
-    await until(() async => (await boot.db.songs()).any((s) => s.offline));
-    final s = (await boot.db.songs()).single, port = server.http.port;
-    await server.http.close(force: true);
-    await studio().erase(s);
-    expect(await boot.db.songs(), isEmpty);
-    expect(File(boot.paths.audio(s.file!)).existsSync(), isFalse);
-    final old = server;
-    server = FakeServer()..http = await HttpServer.bind('127.0.0.1', port);
-    server.tasks.addAll(old.tasks);
-    server.http.listen(server.handle);
-    await studio().syncLibrary();
-    expect(server.deleted, {s.id});
-    expect(await boot.db.songs(), isEmpty);
-  });
-
-  test('projetos: a versão mais nova vence nos dois sentidos', () async {
-    final mine = await boot.db.createProject(title: 'Do aparelho', draft: draft);
-    server.projects['r'] = {'id': 'r', 'title': 'Do servidor', 'updated_at': 10, 'deleted': false, 'data': {'draft': draft.toJson(), 'created_at': 5, 'lyrics': [{'id': 'l', 'label': 'v', 'content': 'x', 'created_at': 5}]}};
-    await studio().resume();
-    await until(() async => server.projects.containsKey(mine.id));
-    expect((await boot.db.projects()).map((p) => p.title), containsAll(['Do aparelho', 'Do servidor']));
-    expect(await boot.db.lyricsVersions('r'), hasLength(1));
-    server.projects[mine.id] = {...server.projects[mine.id]!, 'deleted': true, 'updated_at': mine.updatedAt + 1000, 'data': <String, dynamic>{}};
-    await studio().syncProjects();
-    expect((await boot.db.projects()).map((p) => p.title), ['Do servidor']);
-  });
-
-  test('trocar para servidor desligado explica o problema', () async {
-    await server.http.close(force: true);
-    await studio().resume();
-    expect(c.read(musicProblemProvider), contains('Não consegui falar com o servidor'));
-    expect(c.read(chosenProvider('music')), isNull);
+  test('apagar um modelo mantém as partes usadas por outro', () async {
+    final b = await testBoot();
+    fakeModel(b, 'ace-q4');
+    fakeModel(b, 'ace-q6');
+    b.downloader.delete(modelById('ace-q6')!);
+    expect(b.downloader.ready(modelById('ace-q4')!), isTrue);
+    b.downloader.delete(modelById('ace-q4')!);
+    expect(b.paths.models.listSync(), isEmpty);
+    expect(b.downloader.missing(modelById('ace-q4')!.files), modelById('ace-q4')!.size);
+    await b.db.db.close();
   });
 }
+

@@ -31,22 +31,18 @@ class SonoraPlayer extends BaseAudioHandler with SeekHandler {
   List<Song> songs = [];
   Song? current;
 
-  /// Chamado quando uma música nova começa.
-  void Function(Song)? onPlayed;
   Stream<Song?> get currentStream => _current.stream;
 
   static Future<void> configureSession() async => (await AudioSession.instance).configure(const AudioSessionConfiguration.music());
 
-  Future<void> playSongs(List<Song> list, {int index = 0, bool shuffle = false}) async {
-    final playable = list.where((s) => s.offline && File(audioPath(s)).existsSync()).toList();
+  Future<void> playSongs(List<Song> list, {int index = 0}) async {
+    final playable = list.where((s) => s.file != null && File(audioPath(s)).existsSync()).toList();
     if (playable.isEmpty) return;
     final wanted = index < list.length ? playable.indexWhere((s) => s.id == list[index].id) : 0;
     songs = playable;
     current = null;
     queue.add([for (final s in playable) _item(s)]);
-    await player.setShuffleModeEnabled(shuffle);
     await player.setAudioSources([for (final s in playable) AudioSource.file(audioPath(s))], initialIndex: wanted < 0 ? 0 : wanted);
-    if (shuffle) await player.shuffle();
     _syncCurrent();
     unawaited(player.play());
   }
@@ -64,7 +60,6 @@ class SonoraPlayer extends BaseAudioHandler with SeekHandler {
     current = song;
     mediaItem.add(_item(song));
     _current.add(song);
-    onPlayed?.call(song);
   }
 
   /// Título, capa ou letra mudaram enquanto a música toca.

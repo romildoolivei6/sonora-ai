@@ -1,32 +1,32 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
-import 'package:dio/dio.dart' show CancelToken;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../ai/composer.dart';
+import '../ai/downloader.dart';
+import '../ai/engines.dart';
+import '../ai/models.dart';
+import '../core/catalog.dart';
 import '../core/util.dart';
 import '../services/cover_art.dart';
+import '../services/id3.dart';
 import '../services/native.dart';
 import '../services/player.dart';
-import '../services/spectrum.dart';
-import 'api.dart';
 import 'database.dart';
 import 'models.dart';
 
-/// Pastas do aplicativo.
 class Paths {
   Paths(this.docs, this.cache) {
-    for (final d in ['audio', 'covers', 'spectrum']) {
+    for (final d in ['audio', 'covers', 'models']) {
       Directory('$docs/$d').createSync(recursive: true);
     }
   }
   final String docs, cache;
   String audio(String name) => '$docs/audio/$name';
   String cover(String name) => '$docs/covers/$name';
-  String spectrum(String id) => '$docs/spectrum/$id.bin';
+  Directory get models => Directory('$docs/models');
   Directory fresh(String name) {
     final d = Directory('$cache/$name');
     if (d.existsSync()) d.deleteSync(recursive: true);
@@ -34,46 +34,19 @@ class Paths {
   }
 }
 
-/// Guarda as sessões. Nos aparelhos, cifradas com chave do Android Keystore.
-abstract class TokenStore {
-  Future<String?> read(String key);
-  Future<void> write(String key, String? value);
-}
-
-class SecureTokenStore implements TokenStore {
-  const SecureTokenStore();
-  static const _s = FlutterSecureStorage();
-  @override
-  Future<String?> read(String key) async {
-    try {
-      return await _s.read(key: key);
-    } on PlatformException {
-      // Chave do Keystore perdida (troca de aparelho, por exemplo): basta entrar de novo.
-      await _s.deleteAll();
-      return null;
-    }
-  }
-
-  @override
-  Future<void> write(String key, String? value) => value == null ? _s.delete(key: key) : _s.write(key: key, value: value);
-}
-
-/// O que precisa estar pronto antes da primeira tela.
 class Boot {
-  const Boot({required this.db, required this.paths, required this.player, required this.tokens, required this.settings, required this.servers, this.session, this.version = '1.0.0'});
+  const Boot({required this.db, required this.paths, required this.player, required this.settings, required this.device, required this.downloader, this.version = '2.0.0'});
   final AppDatabase db;
   final Paths paths;
   final SonoraPlayer player;
-  final TokenStore tokens;
   final Map<String, String> settings;
-  final List<ServerConfig> servers;
-  final Session? session;
+  final Device device;
+  final Downloader downloader;
   final String version;
 }
 
 final bootProvider = Provider<Boot>((ref) => throw UnimplementedError());
 final dbProvider = Provider((ref) => ref.watch(bootProvider).db);
-final pathsProvider = Provider((ref) => ref.watch(bootProvider).paths);
 final playerProvider = Provider((ref) => ref.watch(bootProvider).player);
 
 class Revision extends Notifier<int> {
@@ -86,24 +59,13 @@ class Revision extends Notifier<int> {
 }
 
 final revisionProvider = NotifierProvider<Revision, int>(Revision.new);
-
-final allSongsProvider = FutureProvider<List<Song>>((ref) {
+final songsProvider = FutureProvider<List<Song>>((ref) {
   ref.watch(revisionProvider);
   return ref.watch(dbProvider).songs();
 });
-final songsProvider = Provider<List<Song>>((ref) => [...?ref.watch(allSongsProvider).value?.where((s) => s.deletedAt == null)]);
-final trashProvider = Provider<List<Song>>((ref) => [...?ref.watch(allSongsProvider).value?.where((s) => s.deletedAt != null)]);
 final projectsProvider = FutureProvider<List<Project>>((ref) {
   ref.watch(revisionProvider);
   return ref.watch(dbProvider).projects();
-});
-final projectProvider = FutureProvider.family<Project?, String>((ref, id) {
-  ref.watch(revisionProvider);
-  return ref.watch(dbProvider).project(id);
-});
-final versionsProvider = FutureProvider.family<List<LyricsVersion>, String>((ref, id) {
-  ref.watch(revisionProvider);
-  return ref.watch(dbProvider).lyricsVersions(id);
 });
 final messagesProvider = FutureProvider.family<List<ChatMessage>, String>((ref, id) {
   ref.watch(revisionProvider);
@@ -113,20 +75,13 @@ final tasksProvider = FutureProvider<List<GenTask>>((ref) {
   ref.watch(revisionProvider);
   return ref.watch(dbProvider).tasks();
 });
-final playlistsProvider = FutureProvider<List<Playlist>>((ref) {
-  ref.watch(revisionProvider);
-  return ref.watch(dbProvider).playlists();
-});
-final playlistSongsProvider = FutureProvider.family<List<Song>, String>((ref, id) {
-  ref.watch(revisionProvider);
-  return ref.watch(dbProvider).playlistSongs(id);
-});
 final currentSongProvider = StreamProvider<Song?>((ref) async* {
   final p = ref.watch(playerProvider);
   yield p.current;
   yield* p.currentStream;
 });
 final playingProvider = StreamProvider<bool>((ref) => ref.watch(playerProvider).player.playingStream);
+final positionProvider = StreamProvider<Duration>((ref) => ref.watch(playerProvider).player.positionStream);
 
 class SettingsNotifier extends Notifier<Map<String, String>> {
   @override
@@ -139,592 +94,287 @@ class SettingsNotifier extends Notifier<Map<String, String>> {
 
 final settingsProvider = NotifierProvider<SettingsNotifier, Map<String, String>>(SettingsNotifier.new);
 
-class ServerState {
-  const ServerState({this.server, this.session, this.checking = false, this.error, this.needsSetup = false, this.allowRegistration = false,
-    this.version = '', this.providers = const [], this.music = const {}});
-  final ServerConfig? server;
-  final Session? session;
-  final bool checking, needsSetup, allowRegistration;
-  final String? error;
-  final String version;
-  final List<ProviderInfo> providers;
-
-  /// Resultado do teste de cada motor musical: id para (pronto, explicação).
-  final Map<String, (bool, String)> music;
-  bool get online => server != null && error == null && version.isNotEmpty;
-  bool get ready => online && session != null;
-  Iterable<ProviderInfo> category(String c) => providers.where((p) => p.category == c);
-
-  ServerState copy({Session? Function()? session, bool? checking, String? Function()? error, bool? needsSetup, bool? allowRegistration, String? version,
-    List<ProviderInfo>? providers, Map<String, (bool, String)>? music}) => ServerState(server: server, session: session == null ? this.session : session(),
-      checking: checking ?? this.checking, error: error == null ? this.error : error(), needsSetup: needsSetup ?? this.needsSetup,
-      allowRegistration: allowRegistration ?? this.allowRegistration, version: version ?? this.version, providers: providers ?? this.providers, music: music ?? this.music);
+/// Conversa aberta. Nulo: música nova, ainda sem nenhuma mensagem.
+class OpenProject extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void open(String? id) => state = id;
 }
 
-final serversProvider = FutureProvider<List<ServerConfig>>((ref) {
-  ref.watch(serverProvider.select((s) => s.server));
-  return ref.watch(dbProvider).servers();
-});
+final openProjectProvider = NotifierProvider<OpenProject, String?>(OpenProject.new);
 
-class ServerNotifier extends Notifier<ServerState> {
-  Api? api;
+/// O que está acontecendo agora.
+class Work {
+  const Work({this.queue = const [], this.got = const {}, this.verifying = false, this.downloadError, this.composing, this.partial = '', this.generating, this.progress = const Progress(0, 'Preparando'), this.startedAt = 0});
+  final List<String> queue; // modelos sendo baixados, na ordem
+  final Map<String, int> got; // bytes por arquivo
+  final bool verifying;
+  final String? downloadError;
+  final String? composing; // conversa esperando a letra
+  final String partial;
+  final String? generating; // geração em andamento
+  final Progress progress;
+  final int startedAt;
+  bool get downloading => queue.isNotEmpty;
+  Work copy({List<String>? queue, Map<String, int>? got, bool? verifying, String? Function()? downloadError, String? Function()? composing, String? partial, String? Function()? generating, Progress? progress, int? startedAt}) => Work(
+      queue: queue ?? this.queue, got: got ?? this.got, verifying: verifying ?? this.verifying, downloadError: downloadError == null ? this.downloadError : downloadError(), composing: composing == null ? this.composing : composing(),
+      partial: partial ?? this.partial, generating: generating == null ? this.generating : generating(), progress: progress ?? this.progress, startedAt: startedAt ?? this.startedAt);
+}
+
+class Studio extends Notifier<Work> {
+  final music = MusicEngine(), lyrics = LyricEngine();
+  var _lastNotice = 0;
 
   @override
-  ServerState build() {
-    final boot = ref.watch(bootProvider);
-    final server = boot.servers.where((s) => s.isDefault).firstOrNull ?? boot.servers.firstOrNull;
-    ref.onDispose(() => api?.close());
-    if (server != null) api = _client(server, boot.session);
-    return ServerState(server: server, session: boot.session);
-  }
-
-  Api _client(ServerConfig s, Session? session) => Api(s, session: session, onSession: (x) async {
-        await ref.read(bootProvider).tokens.write('sessao_${s.id}', x?.encode());
-        if (state.server?.id == s.id) state = state.copy(session: () => x);
-      });
-
-  /// Usa este servidor a partir de agora. [session] vem do assistente, que já entrou na conta.
-  Future<void> use(ServerConfig s, {Session? session}) async {
-    final boot = ref.read(bootProvider), def = ServerConfig(id: s.id, name: s.name, url: s.url, kind: s.kind, timeoutS: s.timeoutS, isDefault: true);
-    await boot.db.saveServer(def);
-    if (session != null) await boot.tokens.write('sessao_${s.id}', session.encode());
-    final saved = session ?? await _saved(boot, s.id);
-    api?.close();
-    api = _client(def, saved);
-    state = ServerState(server: def, session: saved);
-    await refresh();
-  }
-
-  static Future<Session?> _saved(Boot boot, String id) async {
-    final raw = await boot.tokens.read('sessao_$id');
-    return raw == null ? null : Session.decode(raw);
-  }
-
-  Future<void> remove(ServerConfig s) async {
-    final boot = ref.read(bootProvider);
-    await boot.tokens.write('sessao_${s.id}', null);
-    await boot.db.deleteServer(s.id);
-    final next = (await boot.db.servers()).firstOrNull;
-    if (s.id != state.server?.id) return ref.invalidate(serversProvider);
-    if (next != null) return use(next);
-    api?.close();
-    api = null;
-    state = const ServerState();
-  }
-
-  /// Consulta o servidor e os motores. Não gera nada nem consome créditos.
-  Future<void> refresh() async {
-    final a = api;
-    if (a == null) return;
-    state = state.copy(checking: true);
-    try {
-      final h = await a.health();
-      if (!identical(a, api)) return;
-      state = state.copy(error: () => null, needsSetup: h['needs_setup'] == true, allowRegistration: h['allow_registration'] == true, version: '${h['version']}');
-      if (a.session != null) {
-        final list = await a.providers();
-        if (!identical(a, api)) return;
-        state = state.copy(providers: list);
-        final checks = <String, (bool, String)>{};
-        await Future.wait([
-          for (final p in list.where((p) => p.category == 'music' && p.ready))
-            a.testProvider(p.id).then((r) => checks[p.id] = (r['ok'] == true, '${r['detail']}')).catchError((Object e) => checks[p.id] = (false, '$e')),
-        ]);
-        if (!identical(a, api)) return;
-        state = state.copy(music: checks);
-      }
-    } on ApiError catch (e) {
-      // Sessão vencida não é falta de conexão: a tela já pede para entrar de novo.
-      if (identical(a, api) && e.status != 401) state = state.copy(error: () => e.message);
-    } finally {
-      if (identical(a, api)) state = state.copy(checking: false);
-    }
-  }
-
-  void replaceProvider(ProviderInfo p) => state = state.copy(providers: [for (final x in state.providers) x.id == p.id ? p : x]);
-}
-
-final serverProvider = NotifierProvider<ServerNotifier, ServerState>(ServerNotifier.new);
-
-/// Provedor escolhido em cada categoria: o preferido, se estiver pronto; senão, o primeiro pronto.
-final chosenProvider = Provider.family<ProviderInfo?, String>((ref, category) {
-  final wanted = ref.watch(settingsProvider)['provider_$category'];
-  final s = ref.watch(serverProvider);
-  if (!s.ready) return null;
-  final ready = s.category(category).where((p) => p.ready && (category != 'lyrics' || p.model.isNotEmpty)).toList();
-  return ready.where((p) => p.id == wanted).firstOrNull ?? ready.firstOrNull;
-});
-
-/// Por que não dá para gerar música agora. Nulo quando está tudo pronto.
-final musicProblemProvider = Provider<String?>((ref) {
-  final s = ref.watch(serverProvider);
-  if (s.server == null) return 'Conecte um servidor para gerar músicas. Letras e projetos já funcionam no aparelho.';
-  if (s.error != null) return s.error;
-  if (s.version.isEmpty) return s.checking ? null : 'O servidor ainda não foi verificado.';
-  if (s.session == null) return 'Entre na sua conta do servidor para gerar músicas.';
-  final p = ref.watch(chosenProvider('music'));
-  if (p == null) return s.providers.isEmpty && s.checking ? null : 'Nenhum motor musical está configurado no servidor.';
-  final check = s.music[p.id];
-  return check != null && !check.$1 ? check.$2 : null;
-});
-
-/// Itens em andamento: downloads (0 a 1) por música e conversas esperando resposta.
-class Progress extends Notifier<Map<String, double>> {
-  @override
-  Map<String, double> build() => {};
-  void put(String id, double v) => state = {...state, id: v};
-  void done(String id) => state = {...state}..remove(id);
-}
-
-final progressProvider = NotifierProvider<Progress, Map<String, double>>(Progress.new);
-
-/// Aviso curto para a tela que estiver aberta.
-class Notices extends Notifier<({int n, String text, String? songId})?> {
-  @override
-  ({int n, String text, String? songId})? build() => null;
-  void show(String text, {String? songId}) => state = (n: (state?.n ?? 0) + 1, text: text, songId: songId);
-}
-
-final noticesProvider = NotifierProvider<Notices, ({int n, String text, String? songId})?>(Notices.new);
-
-/// Regras do estúdio: geração, conversa, biblioteca, arquivos e sincronização.
-class Studio {
-  Studio(this.ref);
-  final Ref ref;
-
-  AppDatabase get db => ref.read(dbProvider);
-  Paths get paths => ref.read(pathsProvider);
-  Api? get api => ref.read(serverProvider.notifier).api;
-  Map<String, String> get settings => ref.read(settingsProvider);
-  Future<void> _lock = Future.value();
-  CancelToken? _events;
-  Timer? _retry;
-  var _running = false;
-
-  /// Executa um de cada vez: evento e consulta podem trazer a mesma tarefa ao mesmo tempo.
-  Future<T> _serial<T>(Future<T> Function() job) {
-    final done = Completer<T>();
-    _lock = _lock.then((_) => job()).then(done.complete, onError: done.completeError);
-    return done.future;
-  }
-
-  // --- ciclo do aplicativo ---
-  Future<void> resume() async {
-    if (_running) return;
-    _running = true;
-    await ref.read(serverProvider.notifier).refresh();
-    await connect();
-  }
-
-  void pause() {
-    _running = false;
-    _retry?.cancel();
-    _events?.cancel();
-    _events = null;
-  }
-
-  /// Atualiza tudo e passa a receber os avisos do servidor.
-  Future<void> connect() async {
-    _retry?.cancel();
-    _events?.cancel();
-    _events = null;
-    if (!_running) return;
-    final a = api;
-    if (a?.session == null) return;
-    try {
-      await syncTasks();
-      _listen(a!);
-      await syncLibrary();
-      if (settings['sync_projects'] != 'off') await syncProjects();
-    } on ApiError catch (e) {
-      if (e.offline) _reconnect();
-    }
-  }
-
-  void _reconnect() {
-    _retry?.cancel();
-    if (!_running) return;
-    _retry = Timer(const Duration(seconds: 8), () async {
-      await ref.read(serverProvider.notifier).refresh();
-      if (ref.read(serverProvider).error != null) return _reconnect();
-      await connect();
+  Work build() {
+    ref.onDispose(() {
+      music.cancel();
+      lyrics.stop();
     });
+    return const Work();
   }
 
-  void _listen(Api a) {
-    final token = _events = CancelToken();
-    a.events(token).listen((j) => applyTask(j), onError: (_) {
-      if (identical(token, _events)) _reconnect();
-    }, onDone: () {
-      if (identical(token, _events)) _reconnect();
-    }, cancelOnError: true);
+  Boot get _boot => ref.read(bootProvider);
+  AppDatabase get db => _boot.db;
+  Paths get paths => _boot.paths;
+  Device get device => _boot.device;
+  Downloader get downloader => _boot.downloader;
+
+  /// O modelo em uso: o escolhido pela pessoa, ou o melhor entre os baixados.
+  AiModel? active(ModelKind kind) {
+    final chosen = modelById(ref.read(settingsProvider)['model_${kind.name}']);
+    if (chosen != null && chosen.kind == kind && downloader.ready(chosen)) return chosen;
+    final ready = aiModels.where((m) => m.kind == kind && downloader.ready(m)).toList()..sort((a, b) => device.fit(a) == device.fit(b) ? b.quality - a.quality : device.fit(a).index - device.fit(b).index);
+    return ready.firstOrNull;
   }
 
-  // --- geração ---
-  Future<GenTask> submit(String projectId, Composition c, ProviderInfo provider) async {
-    final task = GenTask(id: newId(), projectId: projectId, serverId: ref.read(serverProvider).server!.id, provider: provider.id, status: 'sending', request: c, createdAt: nowMs());
-    await db.saveTask(task);
-    await db.saveDraft(projectId, c);
-    await db.addLyricsVersion(projectId, 'Aprovada para gerar', c.lyrics);
-    await db.addMessage(projectId, 'task', '', taskId: task.id);
-    unawaited(_quiet(() => Native.askNotifications()));
-    await _send(task);
-    return await db.task(task.id) ?? task;
+  // --- trabalho em segundo plano ---
+  void _notify() {
+    final w = state;
+    String title, text;
+    int? percent;
+    if (w.generating != null) {
+      (title, text, percent) = ('Criando sua música', w.progress.label, (w.progress.fraction * 100).round());
+    } else if (w.downloading) {
+      final models = [for (final id in w.queue) modelById(id)!], files = {for (final m in models) for (final f in m.files) f.name: f}.values, total = files.fold(0, (n, f) => n + f.size);
+      final done = files.fold(0, (n, f) => n + (downloader.has(f) ? f.size : w.got[f.name] ?? 0));
+      (title, text, percent) = ('Baixando modelos de IA', w.verifying ? 'Conferindo o arquivo' : '${formatBytes(done)} de ${formatBytes(total)}', total == 0 ? null : done * 100 ~/ total);
+    } else if (w.composing != null) {
+      (title, text, percent) = ('Escrevendo a letra', 'Isso leva alguns segundos', null);
+    } else {
+      _lastNotice = 0;
+      unawaited(_quiet(Native.idle));
+      return;
+    }
+    if (nowMs() - _lastNotice < 900) return;
+    _lastNotice = nowMs();
+    unawaited(_quiet(() => Native.working(title, text, percent)));
   }
 
-  Future<void> _send(GenTask t) async {
-    final a = api;
-    if (a?.session == null) return;
+  void _set(Work w) {
+    state = w;
+    _notify();
+  }
+
+  static Future<void> _quiet(Future<void> Function() f) async {
     try {
-      final j = await a!.generate(t.id, t.projectId, t.provider, t.request);
-      await applyTask(j);
-      await _quiet(() => Native.watchTask(t.id, '${a.server.url}/watch/${j['watch_token']}', t.request.title));
-    } on ApiError catch (e) {
-      // Sem resposta, o pedido pode ter chegado. Fica como "enviando" e é conferido na próxima conexão.
-      if (e.offline || (e.status ?? 0) >= 500) return _reconnect();
-      await db.updateTask(t.id, {'status': 'failed', 'error': e.message});
-    }
+      await f();
+    } catch (_) {/* o aviso é um extra: não impede o trabalho */}
   }
 
-  Future<void> syncTasks() async {
-    final a = api;
-    if (a?.session == null) return;
-    final remote = {for (final j in await a!.tasks()) j['id'] as String: j};
-    for (final j in remote.values) {
-      await applyTask(j);
-    }
-    for (final t in (await db.tasks()).where((t) => t.active && t.serverId == a.server.id && !remote.containsKey(t.id))) {
-      if (t.status == 'sending' && nowMs() - t.createdAt < 10 * 60 * 1000) {
-        await _send(t);
-      } else {
-        await db.updateTask(t.id, {'status': 'failed', 'error': t.status == 'sending' ? 'O pedido não chegou ao servidor. Nada foi cobrado.' : 'O servidor não tem mais esta tarefa.'});
+  // --- modelos ---
+  Future<void> download(List<AiModel> models) async {
+    final add = [for (final m in models) if (!state.queue.contains(m.id) && !downloader.ready(m)) m.id];
+    final running = state.downloading;
+    _set(state.copy(queue: [...state.queue, ...add], downloadError: () => null));
+    if (running || state.queue.isEmpty) return;
+    unawaited(_quiet(() async => Native.askNotifications()));
+    try {
+      while (state.queue.isNotEmpty) {
+        final m = modelById(state.queue.first)!;
+        for (final f in m.files) {
+          if (downloader.has(f)) continue;
+          var shown = 0;
+          await downloader.fetch(f, onBytes: (n) {
+            if (n - shown < 400000 && n != f.size) return;
+            shown = n;
+            _set(state.copy(got: {...state.got, f.name: n}, verifying: false));
+          }, onVerify: () => _set(state.copy(verifying: true)));
+          _set(state.copy(verifying: false));
+        }
+        _set(state.copy(queue: state.queue.skip(1).toList()));
       }
+      unawaited(_quiet(() => Native.finished('Modelos prontos', 'Já dá para criar músicas sem internet.')));
+    } on Cancelled {
+      _set(state.copy(queue: [], verifying: false));
+    } on AiError catch (e) {
+      _set(state.copy(queue: [], verifying: false, downloadError: () => e.message));
     }
   }
 
-  Future<void> applyTask(Map<String, dynamic> j) => _serial(() async {
-        final id = j['id'] as String, a = api;
-        if (a == null) return;
-        final old = await db.task(id);
-        final t = GenTask(id: id, projectId: j['project_id'] as String, serverId: a.server.id, provider: j['provider'] as String, status: j['status'] as String,
-            error: j['error'] as String, warning: j['warning'] as String, maybeCharged: j['maybe_charged'] == true,
-            request: Composition.fromJson(j['request'] as Map<String, dynamic>), watchToken: j['watch_token'] as String, createdAt: old?.createdAt ?? j['created_at'] as int);
-        final songs = (j['songs'] as List).cast<Map<String, dynamic>>();
-        for (final s in songs) {
-          await _import(s, a.server.id);
-        }
-        if (old == null || old.status != t.status || old.error != t.error || old.watchToken != t.watchToken) await db.saveTask(t);
-        if (old != null && old.active && !t.active) {
-          unawaited(_quiet(() => Native.unwatchTask(id)));
-          final name = t.request.title.isEmpty ? 'Sua música' : '"${t.request.title}"';
-          if (t.status == 'completed') ref.read(noticesProvider.notifier).show('$name está pronta', songId: songs.firstOrNull?['id'] as String?);
-          if (t.status == 'failed') ref.read(noticesProvider.notifier).show('$name não pôde ser gerada');
-        }
-      });
+  void pauseDownload() => downloader.pause();
 
-  Future<void> cancelTask(GenTask t) async {
-    if (t.status == 'sending') return db.updateTask(t.id, {'status': 'cancelled'});
-    await applyTask(await api!.cancel(t.id));
+  Future<void> deleteModel(AiModel m) async {
+    if (m.kind == ModelKind.lyrics) await lyrics.stop();
+    downloader.delete(m);
+    state = state.copy(got: {...state.got}..removeWhere((k, _) => m.files.any((f) => f.name == k && !downloader.has(f))));
   }
 
   // --- conversa ---
-  Future<void> send(String projectId, String text) async {
-    final progress = ref.read(progressProvider.notifier), key = 'chat_$projectId';
-    if (ref.read(progressProvider).containsKey(key)) return;
-    progress.put(key, 0);
+  /// Recebe o que a pessoa escreveu e decide o que fazer.
+  Future<void> send(String text) async {
+    text = text.trim();
+    if (text.isEmpty || state.composing != null) return;
+    var id = ref.read(openProjectProvider);
+    if (id == null) {
+      final first = text.split('\n').first.trim();
+      id = await db.createProject(first.length > 48 ? '${first.substring(0, 48)}…' : first);
+      ref.read(openProjectProvider.notifier).open(id);
+    }
+    await db.clearErrors(id);
+    await db.addMessage(id, 'user', text);
+    await _answer(id, text);
+  }
+
+  /// Tenta de novo a última mensagem, depois de um erro.
+  Future<void> retry(String id) async {
+    final last = (await db.messages(id)).where((m) => m.role == 'user').lastOrNull;
+    if (last == null || state.composing != null) return;
+    await db.clearErrors(id);
+    await _answer(id, last.content);
+  }
+
+  Future<void> _answer(String id, String text) async {
+    final current = (await db.project(id))?.draft ?? const Draft(), has = current.lyrics.isNotEmpty || current.instrumental, r = understand(text, hasDraft: has);
+    Future<void> say(String s, {Draft? draft}) async {
+      if (draft != null) await db.saveDraft(id, draft);
+      await db.addMessage(id, 'assistant', s, draft: draft);
+    }
+
+    if (asksToImitate(r.instruction)) return say('Não imito a voz de artistas ou de outras pessoas. Posso fazer com voz masculina, feminina ou em dueto. Como prefere?');
+    if (r.approved) return generate(id, current);
+    final settings = {if (r.genre != null) ...{'genre': r.genre, 'bpm': null}, if (r.voice != null) 'voice': r.voice, if (r.durationS != null) 'duration_s': r.durationS};
+    if (r.lyrics.isNotEmpty) {
+      final lyrics = cleanLyrics(r.lyrics), base = current.withFields(settings);
+      final d = base.withFields({'lyrics': lyrics, 'title': titleFrom(lyrics), 'genre': base.genre.isEmpty ? defaultGenre : base.genre, 'voice': base.voice.isEmpty || base.instrumental ? 'Masculina' : base.voice, 'seed': null});
+      return say(r.genre == null && current.genre.isEmpty ? 'Recebi sua letra. Escolha o estilo e a voz, e é só gerar.' : 'Recebi sua letra. Está tudo pronto para gerar.', draft: d);
+    }
+    if (r.onlySettings || (!has && r.voice == noVoice)) {
+      final d = current.withFields({...settings, if (!has) ...{'genre': r.genre ?? defaultGenre, 'title': '${r.genre ?? defaultGenre} instrumental', 'lyrics': ''}});
+      return say(has ? 'Mudei. Confira e toque em gerar.' : 'Um instrumental de ${d.genre}. Toque em gerar quando quiser.', draft: d);
+    }
+    final model = active(ModelKind.lyrics);
+    if (model == null) {
+      return say(state.downloading ? 'O modelo que escreve letras ainda está baixando. Enquanto isso, você pode colar uma letra pronta aqui.' : 'Para eu escrever a letra, baixe um modelo de letras em Modelos de IA. Se já tiver a letra, é só colar aqui.');
+    }
+    if (state.generating != null) return say('Estou criando uma música agora, e o celular não dá conta das duas coisas. Peça de novo quando ela terminar.');
+    await _compose(id, text, current.withFields(settings), has, model, say);
+  }
+
+  Future<void> _compose(String id, String text, Draft base, bool revising, AiModel model, Future<void> Function(String, {Draft? draft}) say) async {
+    _set(state.copy(composing: () => id, partial: ''));
     try {
-      await db.clearErrors(projectId);
-      if (text.isNotEmpty) await db.addMessage(projectId, 'user', text);
-      final provider = ref.read(chosenProvider('lyrics')), a = api;
-      if (provider == null || a == null) throw const ApiError('O assistente ainda não está configurado.');
-      final project = await db.project(projectId);
-      final history = [
-        for (final m in await db.messages(projectId))
-          if (m.role == 'user' || m.role == 'assistant') {'role': m.role, 'content': m.content.length > 8000 ? m.content.substring(0, 8000) : m.content},
-      ];
-      final before = project?.draft ?? const Composition();
-      final r = await a.chat(provider.id, history.length > 40 ? history.sublist(history.length - 40) : history, before);
-      final draft = r['draft'] == null ? null : Composition.fromJson({...r['draft'] as Map<String, dynamic>, 'versions': before.versions});
-      if (draft != null) {
-        await db.saveDraft(projectId, draft);
-        if (draft.lyrics != before.lyrics) await db.addLyricsVersion(projectId, text.isEmpty ? 'Assistente' : _short(text), draft.lyrics);
+      Draft? made;
+      for (var attempt = 0; attempt < 2 && made == null; attempt++) {
+        final out = await lyrics.write(device: device, model: downloader.file(model.main), work: paths.fresh('letras'), messages: composeMessages(text, current: revising ? base : null), onText: (t) {
+          if (t.length - state.partial.length > 12 || t.endsWith('\n')) state = state.copy(partial: t);
+        });
+        made = parseSong(out, base);
       }
-      await db.addMessage(projectId, 'assistant', r['reply'] as String, draft: draft);
-    } on ApiError catch (e) {
-      await db.addMessage(projectId, 'error', e.message);
+      if (made == null) throw const AiError('A letra não saiu direito desta vez. Tente de novo ou conte a ideia com mais detalhes.');
+      await say(revising ? 'Mudei a letra. O que achou?' : 'Escrevi esta. Quer mudar algo ou posso gerar a música?', draft: made.withFields({'seed': null}));
+    } on Cancelled {
+      await say('Parei de escrever.');
+    } on AiError catch (e) {
+      await db.addMessage(id, 'error', e.message);
+    } catch (e) {
+      await db.addMessage(id, 'error', 'Não consegui escrever a letra. Tente de novo.');
     } finally {
-      progress.done(key);
+      _set(state.copy(composing: () => null, partial: ''));
     }
   }
 
-  static String _short(String s) => s.length > 40 ? '${s.substring(0, 40)}…' : s;
+  void cancelCompose() => lyrics.cancel();
+  Future<void> editDraft(String id, Map<String, dynamic> changes) async => db.updateLastDraft(id, ((await db.project(id))?.draft ?? const Draft()).withFields(changes));
 
-  // --- biblioteca ---
-  Set<String> get _pendingDeletes => {...jsonDecode(settings['pending_deletes'] ?? '[]') as List}.cast<String>();
-  Future<void> _setPending(Set<String> v) => ref.read(settingsProvider.notifier).set('pending_deletes', jsonEncode([...v]));
+  // --- geração ---
+  /// Previsão para este celular. Depois da primeira música, usa a velocidade medida nele.
+  int estimateSeconds(Draft d) => (_predicted(durationOf(d)) * (double.tryParse(ref.read(settingsProvider)['speed'] ?? '') ?? 1.35)).round();
+  bool get calibrated => ref.read(settingsProvider)['speed'] != null;
 
-  Future<void> syncLibrary() async {
-    final a = api;
-    if (a?.session == null) return;
-    for (final id in _pendingDeletes) {
-      try {
-        await a!.deleteSong(id);
-      } on ApiError catch (e) {
-        if (e.status != 404) continue;
-      }
-      await _setPending(_pendingDeletes..remove(id));
-    }
-    for (final j in await a!.library()) {
-      await _serial(() => _import(j, a.server.id));
-    }
-    if (settings['auto_download'] != 'off') {
-      for (final s in (await db.songs()).where((s) => !s.offline && s.deletedAt == null && s.serverId == a.server.id && s.playedAt == null)) {
-        await download(s).catchError((_) => s);
-      }
-    }
-  }
+  /// Segundos em 4 núcleos ARM de servidor, medidos com o modelo Leve.
+  static double _predicted(int secs) => 26 + secs * 4.0;
 
-  Future<void> _import(Map<String, dynamic> j, String serverId) async {
-    final id = j['id'] as String;
-    final known = await db.song(id);
-    if (known != null) {
-      // Música restaurada de backup em outro aparelho: passa a apontar para este servidor.
-      if (known.serverId != serverId) await db.updateSong(id, {'server_id': serverId});
+  Future<void> generate(String id, Draft d) async {
+    final model = active(ModelKind.music);
+    if (model == null) {
+      await db.addMessage(id, 'assistant', state.downloading ? 'O modelo de música ainda está baixando. Assim que terminar, toque em gerar.' : 'Falta baixar o modelo que cria a música. Abra Modelos de IA e toque em baixar.');
       return;
     }
-    if (_pendingDeletes.contains(id)) return;
-    final cover = '$id.png';
-    await File(paths.cover(cover)).writeAsBytes(await renderCover(coverSeed(id)));
-    final song = Song(id: id, title: j['title'] as String, projectId: j['project_id'] as String, taskId: j['task_id'] as String, genre: j['genre'] as String,
-        lyrics: j['lyrics'] as String, hasVocals: j['has_vocals'] == true, durationMs: j['duration_ms'] as int, provider: j['provider'] as String,
-        model: j['model'] as String, params: Composition.fromJson(j['params'] as Map<String, dynamic>), cover: cover, format: j['format'] as String,
-        size: j['size'] as int, version: j['version'] as int, serverId: serverId, createdAt: j['created_at'] as int);
-    await db.insertSong(song);
-    if (settings['auto_download'] != 'off') unawaited(download(song).then((_) {}, onError: (_) {}));
-  }
-
-  final _downloads = <String, Future<Song>>{};
-
-  /// Garante o arquivo no aparelho e devolve a música atualizada.
-  Future<Song> download(Song s) => _downloads[s.id] ??= _download(s).whenComplete(() {
-        // Sem devolver o Future removido: o whenComplete esperaria por si mesmo para sempre.
-        _downloads.remove(s.id);
-      });
-  Future<Song> _download(Song s) async {
-    final now = await db.song(s.id) ?? s;
-    if (now.offline && File(paths.audio(now.file!)).existsSync()) return now;
-    final a = api;
-    if (a?.session == null || a!.server.id != s.serverId) throw const ApiError('Esta música está em outro servidor. Conecte-se a ele para baixar.');
-    final progress = ref.read(progressProvider.notifier), file = '${s.id}.${s.format}';
-    progress.put(s.id, 0);
+    if (state.generating != null) {
+      await db.addMessage(id, 'assistant', 'Já estou criando uma música. Faço uma de cada vez: esta pode ir em seguida.');
+      return;
+    }
+    final seed = Random().nextInt(1 << 31), task = GenTask(id: newId(), projectId: id, status: 'generating', request: d.withFields({'seed': seed}), createdAt: nowMs());
+    _set(state.copy(generating: () => task.id, progress: const Progress(0, 'Preparando'), startedAt: nowMs()));
+    await db.saveTask(task);
+    await db.addMessage(id, 'task', '', taskId: task.id);
+    unawaited(_quiet(() async => Native.askNotifications()));
     try {
-      var shown = 0.0;
-      await a.downloadAudio(s.id, paths.audio(file), onProgress: (p) {
-        if (p - shown >= 0.05 || p == 1) progress.put(s.id, shown = p);
-      });
-      await db.updateSong(s.id, {'file': file, 'size': File(paths.audio(file)).lengthSync()});
-      unawaited(spectrum(s.id, file));
-      return (await db.song(s.id))!;
+      await lyrics.stop(); // a memória do celular fica toda para a música
+      final work = paths.fresh('musica');
+      final file = await music.generate(device: device, models: paths.models, work: work, request: engineRequest(d, model: model.main.name, seed: seed), onProgress: (p) => _set(state.copy(progress: p)));
+      final took = (nowMs() - state.startedAt) / 1000, secs = durationOf(d), cover = '${task.id}.png', audio = '${task.id}.mp3';
+      if (model.quality < 4) await ref.read(settingsProvider.notifier).set('speed', (took / _predicted(secs)).toStringAsFixed(3));
+      final png = await renderCover(coverSeed(task.id), size: 800);
+      await File(paths.cover(cover)).writeAsBytes(png);
+      await File(paths.audio(audio)).writeAsBytes(withTags(await file.readAsBytes(), title: d.title, genre: d.genre, lyrics: d.lyrics, coverPng: png));
+      file.deleteSync();
+      await db.insertSong(Song(id: task.id, title: d.title.isEmpty ? 'Minha música' : d.title, projectId: id, taskId: task.id, genre: d.genre, lyrics: d.instrumental ? '' : d.lyrics, durationMs: secs * 1000, model: model.name, params: task.request,
+          file: audio, cover: cover, size: File(paths.audio(audio)).lengthSync(), createdAt: nowMs()));
+      await db.updateTask(task.id, 'completed');
+      unawaited(_quiet(() => Native.finished(d.title.isEmpty ? 'Sua música está pronta' : d.title, 'Sua música está pronta para ouvir.')));
+    } on Cancelled {
+      await db.updateTask(task.id, 'cancelled');
+    } on AiError catch (e) {
+      await db.updateTask(task.id, 'failed', e.message);
+      unawaited(_quiet(() => Native.finished('A música não ficou pronta', e.message)));
+    } catch (e) {
+      await db.updateTask(task.id, 'failed', e is FileSystemException ? 'Não consegui gravar a música. Verifique o espaço livre.' : 'O motor de música não abriu neste celular.');
     } finally {
-      progress.done(s.id);
+      _set(state.copy(generating: () => null));
     }
   }
 
-  Future<Spectrum?> spectrum(String id, String file) async {
-    final out = paths.spectrum(id);
-    if (!File(out).existsSync()) await _quiet(() => Native.analyze(paths.audio(file), out));
-    return Spectrum.read(out);
+  void cancelGeneration() => music.cancel();
+
+  // --- músicas ---
+  Future<void> play(Song s) async {
+    final p = ref.read(playerProvider);
+    if (p.current?.id == s.id) return p.player.playing ? p.pause() : p.play();
+    await p.playSongs([s]);
   }
 
-  Future<void> play(List<Song> list, {int index = 0, bool shuffle = false}) async {
-    final wanted = await download(list[index]);
-    await ref.read(playerProvider).playSongs([for (final s in list) s.id == wanted.id ? wanted : s], index: index, shuffle: shuffle);
+  Future<String> save(Song s) async {
+    final name = safeFileName(s.title, 'mp3');
+    await Native.saveToDownloads(paths.audio(s.file!), name, 'audio/mpeg');
+    return name;
   }
 
-  Future<void> rename(Song s, String title) async {
-    await db.updateSong(s.id, {'title': title});
-    if (s.serverId == api?.server.id) unawaited(_quiet(() => api!.renameSong(s.id, title)));
+  Future<void> share(Song s) async {
+    final copy = File('${paths.fresh('exportar').path}/${safeFileName(s.title, 'mp3')}');
+    await File(paths.audio(s.file!)).copy(copy.path);
+    await Native.share(copy.path, 'audio/mpeg');
   }
 
-  Future<void> trash(Song s) async {
+  Future<void> rename(Song s, String title) => db.updateSong(s.id, {'title': title});
+  Future<void> delete(Song s) async {
     await ref.read(playerProvider).removeSong(s.id);
-    await db.updateSong(s.id, {'deleted_at': nowMs()});
-  }
-
-  Future<void> untrash(Song s) => db.updateSong(s.id, {'deleted_at': null});
-
-  /// Apaga de vez, no aparelho e no servidor.
-  Future<void> erase(Song s) async {
-    await ref.read(playerProvider).removeSong(s.id);
-    if (s.serverId.isNotEmpty) await _setPending(_pendingDeletes..add(s.id));
     await db.removeSong(s.id);
-    _deleteFiles([if (s.file != null) paths.audio(s.file!), if (s.cover != null) paths.cover(s.cover!), paths.spectrum(s.id)]);
-    if (s.serverId.isNotEmpty && s.serverId == api?.server.id && api?.session != null) {
-      try {
-        await api!.deleteSong(s.id);
-        await _setPending(_pendingDeletes..remove(s.id));
-      } on ApiError {/* tenta de novo na próxima conexão */}
-    }
-  }
-
-  /// Esvazia da lixeira o que está lá há mais de 30 dias.
-  Future<void> expireTrash() async {
-    final limit = nowMs() - const Duration(days: 30).inMilliseconds;
-    for (final s in (await db.songs()).where((s) => (s.deletedAt ?? limit) < limit)) {
-      await erase(s);
-    }
-  }
-
-  /// Libera espaço e mantém a música na biblioteca, disponível no servidor.
-  Future<void> removeDownload(Song s) async {
-    await ref.read(playerProvider).removeSong(s.id);
-    await db.updateSong(s.id, {'file': null, 'played_at': s.playedAt ?? nowMs()});
-    _deleteFiles([paths.audio(s.file!)]);
-  }
-
-  Future<Song> importAudio(String path, String name) async {
-    final dot = name.lastIndexOf('.'), id = newId();
-    final ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : 'mp3';
-    if (!RegExp(r'^\w{1,5}$').hasMatch(ext)) throw const ApiError('Este formato de áudio não é aceito.');
-    final file = '$id.$ext', cover = '$id.png';
-    await File(path).copy(paths.audio(file));
-    File(path).deleteSync();
-    final ms = await _quiet(() => Native.analyze(paths.audio(file), paths.spectrum(id))) ?? 0;
-    if (ms <= 0) {
-      _deleteFiles([paths.audio(file)]);
-      throw const ApiError('Não consegui ler este arquivo de áudio.');
-    }
-    await File(paths.cover(cover)).writeAsBytes(await renderCover(coverSeed(id)));
-    final song = Song(id: id, title: dot > 0 ? name.substring(0, dot) : name, durationMs: ms, file: file, cover: cover, format: ext, size: File(paths.audio(file)).lengthSync(), imported: true, createdAt: nowMs());
-    await db.insertSong(song);
-    return song;
-  }
-
-  Future<void> setCover(Song s, List<int> bytes, String ext) async {
-    final name = '${s.id}-${nowMs()}.$ext';
-    await File(paths.cover(name)).writeAsBytes(bytes);
-    await db.updateSong(s.id, {'cover': name});
-    if (s.cover != null) _deleteFiles([paths.cover(s.cover!)]);
-  }
-
-  // --- exportação ---
-  /// Formatos possíveis agora. Conversão depende do servidor onde a música está.
-  List<String> exportFormats(Song s) {
-    final connected = s.serverId.isNotEmpty && s.serverId == api?.server.id && ref.read(serverProvider).ready;
-    final converts = ref.read(serverProvider).category('audio').any((p) => p.ready);
-    return connected && converts ? const ['mp3', 'wav', 'aac'] : const ['original'];
-  }
-
-  Future<({String path, String name, String mime})> export(Song s, String format) async {
-    final dir = paths.fresh('exportar').path;
-    if (format == 'original') {
-      final local = await download(s), name = safeFileName(s.title, s.format);
-      await File(paths.audio(local.file!)).copy('$dir/$name');
-      return (path: '$dir/$name', name: name, mime: _mime(s.format));
-    }
-    final a = api!;
-    await a.renameSong(s.id, s.title);
-    if (s.cover != null && format != 'wav' && settings['cover_sent_${s.id}'] != s.cover) {
-      await a.uploadCover(s.id, paths.cover(s.cover!));
-      await ref.read(settingsProvider.notifier).set('cover_sent_${s.id}', s.cover!);
-    }
-    final name = safeFileName(s.title, format == 'aac' ? 'm4a' : format);
-    await a.export(s.id, format, '$dir/$name');
-    return (path: '$dir/$name', name: name, mime: _mime(format));
-  }
-
-  Future<({String path, String name, String mime})> exportText(String title, String content, String ext) async {
-    final name = safeFileName(title, ext), path = '${paths.fresh('exportar').path}/$name';
-    await File(path).writeAsString(content);
-    return (path: path, name: name, mime: ext == 'txt' ? 'text/plain' : 'application/octet-stream');
-  }
-
-  static String _mime(String f) => const {'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'aac': 'audio/mp4', 'm4a': 'audio/mp4', 'flac': 'audio/flac', 'ogg': 'audio/ogg', 'opus': 'audio/ogg'}[f] ?? 'audio/*';
-
-  // --- projetos ---
-  Future<void> syncProjects() async {
-    final a = api;
-    if (a?.session == null) return;
-    final remote = {for (final j in await a!.projects(-1)) j['id'] as String: j};
-    final local = {for (final j in await db.projectsForSync()) j['id'] as String: j};
-    for (final j in remote.values) {
-      final mine = local[j['id']];
-      if (mine == null ? j['deleted'] != true : (j['updated_at'] as int) > (mine['updated_at'] as int)) await db.applyRemoteProject(j);
-    }
-    for (final j in local.values) {
-      final theirs = remote[j['id']];
-      if (theirs == null ? j['deleted'] != true : (j['updated_at'] as int) > (theirs['updated_at'] as int)) {
-        await _quiet(() => a.pushProject(j['id'] as String, {...j}..remove('id')));
-      }
-    }
-  }
-
-  // --- backup ---
-  Future<String> backup({required bool audio}) async {
-    final data = File('${paths.docs}/dados.json');
-    await data.writeAsString(await db.dump());
-    final d = DateTime.now();
-    String two(int n) => '$n'.padLeft(2, '0');
-    final out = '${paths.fresh('backup').path}/Sonora-backup-${d.year}-${two(d.month)}-${two(d.day)}.zip';
-    try {
-      await Native.zip(paths.docs, ['dados.json', 'covers', if (audio) 'audio'], out);
-    } finally {
-      data.deleteSync();
-    }
-    return out;
-  }
-
-  Future<int> restore(String path) async {
-    final dir = paths.fresh('restaurar');
-    try {
-      await Native.unzip(path, dir.path);
-      final data = File('${dir.path}/dados.json');
-      if (!data.existsSync()) throw const FormatException('Este arquivo não é um backup do Sonora AI.');
-      final n = await db.restore(await data.readAsString());
-      for (final kind in ['audio', 'covers']) {
-        final from = Directory('${dir.path}/$kind');
-        if (!from.existsSync()) continue;
-        for (final f in from.listSync().whereType<File>()) {
-          final to = '${paths.docs}/$kind/${f.uri.pathSegments.last}';
-          if (!File(to).existsSync()) f.copySync(to);
-        }
-      }
-      for (final s in await db.songs()) {
-        if (s.file != null && !File(paths.audio(s.file!)).existsSync()) await db.updateSong(s.id, {'file': null});
-        if (s.cover == null || !File(paths.cover(s.cover!)).existsSync()) await setCover(s, await renderCover(coverSeed(s.id)), 'png');
-      }
-      return n;
-    } finally {
-      dir.deleteSync(recursive: true);
-    }
-  }
-
-  Map<String, int> usage() {
-    int size(String d) => Directory(d).existsSync() ? Directory(d).listSync(recursive: true).whereType<File>().fold(0, (n, f) => n + f.lengthSync()) : 0;
-    return {'Músicas': size('${paths.docs}/audio'), 'Capas': size('${paths.docs}/covers') + size('${paths.docs}/spectrum'), 'Temporários': size(paths.cache)};
-  }
-
-  void clearCache() {
-    for (final e in Directory(paths.cache).listSync()) {
-      try {
-        e.deleteSync(recursive: true);
-      } on FileSystemException {/* arquivo em uso pelo sistema */}
-    }
-  }
-
-  static void _deleteFiles(List<String> files) {
-    for (final f in files) {
+    for (final f in [if (s.file != null) paths.audio(s.file!), if (s.cover != null) paths.cover(s.cover!)]) {
       if (File(f).existsSync()) File(f).deleteSync();
-    }
-  }
-
-  static Future<T?> _quiet<T>(Future<T> Function() f) async {
-    try {
-      return await f();
-    } catch (_) {
-      return null;
     }
   }
 }
 
-final studioProvider = Provider(Studio.new);
+final studioProvider = NotifierProvider<Studio, Work>(Studio.new);

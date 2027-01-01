@@ -1,8 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/catalog.dart';
-
 const cyan = Color(0xFF22D3EE);
 const _violet = Color(0xFF8B5CF6);
 
@@ -10,9 +8,9 @@ const _violet = Color(0xFF8B5CF6);
 TextStyle display(BuildContext c, double size, {FontWeight weight = FontWeight.w700, Color? color}) =>
     TextStyle(fontFamily: 'Sora', fontSize: size, fontWeight: weight, height: 1.2, letterSpacing: -0.4, color: color ?? Theme.of(c).colorScheme.onSurface);
 
-ThemeData sonoraTheme(Brightness brightness, String accentName) {
+ThemeData sonoraTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final accent = accentColors[accentName] ?? _violet;
+  const accent = _violet;
   // Texto e ícones na cor de destaque precisam de contraste sobre o fundo claro ou escuro.
   final hsl = HSLColor.fromColor(accent);
   final primary = dark ? accent : hsl.withSaturation(hsl.saturation * 0.82).withLightness((hsl.lightness - 0.09).clamp(0.3, 0.56)).toColor();

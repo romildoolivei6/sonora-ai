@@ -1,16 +1,19 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sonora_ai/ai/engines.dart';
 import 'package:sonora_ai/data/models.dart';
 import 'package:sonora_ai/data/state.dart';
 import 'package:sonora_ai/main.dart';
+import 'package:sonora_ai/ui/chat.dart';
+import 'package:sonora_ai/ui/models_ui.dart';
 
 import 'helpers.dart';
 
-/// Abre cada tela em vários tamanhos, temas e tamanhos de letra. Texto cortado ou estouro de layout reprova o teste.
+/// Abre cada tela em vários tamanhos, temas e tamanhos de letra. Estouro de layout reprova o teste.
 void main() {
   setUpAll(() async {
     for (final (family, files) in [('Sora', ['Sora-600', 'Sora-700']), ('Figtree', ['Figtree-400', 'Figtree-500', 'Figtree-600', 'Figtree-700'])]) {
@@ -22,28 +25,25 @@ void main() {
     }
   });
 
-  Future<(Boot, String)> seeded(WidgetTester t, {bool empty = false, Map<String, String> settings = const {'onboarded': '1'}}) async {
+  Future<(Boot, String)> seeded(WidgetTester t, {Map<String, String> settings = const {'ready': '1'}, int ramMb = 7600, bool models = true}) async {
     mockPlugins();
     return (await t.runAsync(() async {
-      final b = await testBoot(settings: settings);
-      final p = await b.db.createProject(title: 'Férias do Analista de TI com um nome bem comprido', draft: draft);
-      if (empty) {
-        await b.db.db.delete('projects');
-        return (b, p.id);
+      final b = await testBoot(settings: settings, on: device(ramMb: ramMb)), id = await b.db.createProject('Férias do Analista de TI com um nome bem comprido');
+      if (models) {
+        fakeModel(b, 'ace-q4');
+        fakeModel(b, 'gemma-e2b');
       }
-      await b.db.addLyricsVersion(p.id, 'Primeira', lyrics);
-      await b.db.addMessage(p.id, 'user', 'Crie uma música engraçada sobre um analista de TI saindo de férias');
-      await b.db.addMessage(p.id, 'assistant', 'Fiz um funk bem-humorado. O que achou?', draft: draft);
-      await b.db.addMessage(p.id, 'error', 'O servidor demorou demais para responder.');
-      for (final (i, s) in [('Versão Funk', 'Funk brasileiro'), ('Versão Sertanejo com título muito longo para caber', 'Sertanejo universitário'), ('Trap', 'Trap')].indexed) {
-        await b.db.insertSong(song('s$i', title: s.$1, genre: s.$2, daysAgo: i, favorite: i < 2, project: p.id, version: i + 1));
-      }
-      await b.db.insertSong(song('lixo', title: 'Na lixeira'));
-      await b.db.updateSong('lixo', {'deleted_at': 5});
-      await b.db.addToPlaylist(await b.db.savePlaylist('Churrasco de domingo'), 's0');
-      await b.db.saveTask(GenTask(id: 't1', projectId: p.id, serverId: '', provider: 'ace_step', status: 'generating', request: draft, createdAt: 1));
-      await b.db.saveTask(GenTask(id: 't2', projectId: p.id, serverId: '', provider: 'eleven_music', status: 'failed', error: 'Faltam créditos na sua conta da ElevenLabs para esta música.', maybeCharged: true, request: draft, createdAt: 2));
-      return (b, p.id);
+      await b.db.addMessage(id, 'user', 'Crie uma música engraçada sobre um analista de TI saindo de férias');
+      await b.db.addMessage(id, 'assistant', 'Escrevi esta. Quer mudar algo ou posso gerar a música?', draft: draft);
+      await b.db.updateLastDraft(id, draft);
+      await b.db.saveTask(const GenTask(id: 'falhou', projectId: 'x', status: 'failed', error: 'Faltou memória no celular.', request: draft, createdAt: 2));
+      await b.db.addMessage(id, 'task', '', taskId: 'falhou');
+      await b.db.saveTask(const GenTask(id: 'agora', projectId: 'x', status: 'generating', request: draft, createdAt: 2));
+      await b.db.addMessage(id, 'task', '', taskId: 'agora');
+      await b.db.insertSong(song('s1', title: 'Uma música com título muito longo para caber em uma linha só', genre: 'Sertanejo universitário', project: id));
+      await b.db.addMessage(id, 'task', '', taskId: 's1');
+      await b.db.addMessage(id, 'error', 'A letra não saiu direito desta vez. Tente de novo ou conte a ideia com mais detalhes.');
+      return (b, id);
     }))!;
   }
 
@@ -69,103 +69,125 @@ void main() {
     await t.pump(const Duration(seconds: 20));
   }
 
-  void go(WidgetTester t, String path) => (t.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig! as GoRouter).go(path);
+  Studio studio(WidgetTester t) => ProviderScope.containerOf(t.element(find.byType(MaterialApp))).read(studioProvider.notifier);
 
-  for (final (name, size, text, theme) in [('pequeno', const Size(320, 640), 1.0, 'dark'), ('comum', const Size(384, 832), 1.0, 'light'), ('letra grande', const Size(384, 832), 1.6, 'dark'), ('deitado', const Size(832, 384), 1.0, 'light')]) {
-    testWidgets('todas as telas cabem: $name', (t) async {
-      final (b, id) = await seeded(t, settings: {'onboarded': '1', 'theme': theme});
-      await open(t, b, size, text: text);
-      for (final path in [
-        '/', '/criar', '/biblioteca', '/projetos', '/configuracoes', '/projeto/$id', '/projeto/$id?aba=historico', '/projeto/$id/chat', '/projeto/$id/letra', '/projeto/$id/avancado', '/projeto/$id/gerar',
-        '/musica/s0', '/capa/s0', '/sincronizar/s0', '/comparar/s0/s1', '/lixeira', '/player', '/ajustes/aparencia', '/ajustes/ia', '/ajustes/servidores', '/ajustes/servidor', '/ajustes/armazenamento', '/ajustes/diagnostico', '/ajustes/privacidade', '/ajustes/sobre', '/nao-existe',
-      ]) {
-        go(t, path);
+  Future<void> scrollAll(WidgetTester t) async {
+    final s = find.byType(Scrollable).evaluate().where((e) => (e.widget as Scrollable).axisDirection != AxisDirection.right);
+    if (s.isEmpty) return;
+    for (var i = 0; i < 6; i++) {
+      await t.drag(find.byWidget(s.first.widget), const Offset(0, 350), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  const sizes = [(Size(360, 640), 1.0), (Size(412, 915), 1.0), (Size(320, 600), 1.6), (Size(840, 1100), 1.3), (Size(740, 360), 1.0)];
+  for (final (size, text) in sizes) {
+    for (final theme in ['dark', 'light']) {
+      testWidgets('telas em ${size.width.round()}x${size.height.round()} letra $text $theme', (t) async {
+        final (b, id) = await seeded(t, settings: {'ready': '1', 'theme': theme});
+        await open(t, b, size, text: text);
+        expect(find.text('Que música vamos fazer?'), findsOneWidget);
+        final ref = ProviderScope.containerOf(t.element(find.byType(ChatScreen)));
+        ref.read(openProjectProvider.notifier).open(id);
+        final s = studio(t);
+        // ignore: invalid_use_of_protected_member
+        s.state = s.state.copy(generating: () => 'agora', progress: const Progress(0.4, 'Criando a música'), startedAt: 1);
         await settle(t);
-        expect(t.takeException(), isNull, reason: '$name: $path');
-        final lists = find.byType(Scrollable);
-        if (lists.evaluate().isNotEmpty) {
-          await t.drag(lists.first, const Offset(0, -1500), warnIfMissed: false);
+        await scrollAll(t);
+        // ignore: invalid_use_of_protected_member
+        s.state = s.state.copy(generating: () => null, composing: () => id, partial: 'Letra:\n$lyrics');
+        await settle(t);
+        // ignore: invalid_use_of_protected_member
+        s.state = s.state.copy(composing: () => null, queue: ['ace-q6', 'qwen-2b'], got: {'acestep-v15-turbo-Q6_K.gguf': 900000000});
+        await settle(t);
+        await t.tap(find.byKey(const Key('menu')));
+        await settle(t);
+        for (final page in ['Minhas músicas', 'Conversas', 'Modelos de IA', 'Sobre e atualizações']) {
+          if (find.text('Tema').evaluate().isEmpty) {
+            await t.tap(find.byKey(const Key('menu')));
+            await settle(t);
+          }
+          await t.ensureVisible(find.text(page).last);
           await settle(t);
-          expect(t.takeException(), isNull, reason: '$name: $path (rolado)');
+          await t.tap(find.text(page).last);
+          await settle(t);
+          expect(find.byType(BackButton), findsOneWidget, reason: page);
+          await t.drag(find.byType(ListView).last, const Offset(0, -900), warnIfMissed: false);
+          await settle(t);
+          await t.tap(find.byType(BackButton));
+          await settle(t);
         }
-      }
+        expect(t.takeException(), isNull);
+        await close(t);
+      });
+    }
+
+    testWidgets('primeira abertura em ${size.width.round()}x${size.height.round()} letra $text', (t) async {
+      final (b, _) = await seeded(t, settings: {}, models: false);
+      await open(t, b, size, text: text);
+      expect(find.byType(SetupScreen), findsOneWidget);
+      expect(find.byKey(const Key('baixar')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('depois')));
+      await t.tap(find.byKey(const Key('depois')));
+      await settle(t);
+      expect(find.byType(ChatScreen), findsOneWidget);
       await close(t);
     });
   }
 
-  testWidgets('primeira execução até a tela inicial sem servidor', (t) async {
-    final (b, _) = await seeded(t, empty: true, settings: {});
-    await open(t, b, const Size(384, 832));
-    expect(find.text('Sonora AI'), findsOneWidget);
-    await t.tap(find.byKey(const Key('continuar')));
+  testWidgets('recomenda conforme o celular e explica quando não dá', (t) async {
+    final (b, _) = await seeded(t, settings: {}, models: false);
+    await open(t, b, const Size(412, 915));
+    expect(find.textContaining('Equilibrado'), findsOneWidget);
+    expect(find.textContaining('Gemma 4'), findsOneWidget);
+    await t.ensureVisible(find.byType(Switch));
+    await t.tap(find.byType(Switch));
     await settle(t);
-    await t.tap(find.byKey(const Key('tema_dark')));
-    await settle(t);
-    expect(Theme.of(t.element(find.text('Escuro'))).brightness, Brightness.dark);
-    await t.tap(find.byKey(const Key('continuar')));
-    await settle(t);
-    await t.tap(find.byKey(const Key('modo_cloud')));
-    await settle(t);
-    await t.tap(find.byKey(const Key('continuar')));
-    await settle(t);
-    await t.enterText(find.byKey(const Key('campo_url')), 'http://sonora.exemplo.com');
-    await t.tap(find.byKey(const Key('conectar')));
-    await settle(t);
-    expect(find.textContaining('https://'), findsWidgets);
-    await t.tap(find.byKey(const Key('sem_servidor')));
-    await settle(t);
-    expect(find.byKey(const Key('criar_musica')), findsOneWidget);
-    expect(find.textContaining('Conecte um servidor'), findsOneWidget);
-    expect((await t.runAsync(b.db.settings))!['onboarded'], '1');
+    expect(find.textContaining('Gemma 4'), findsNothing);
+    await close(t);
+    final (weak, _) = await seeded(t, settings: {}, models: false, ramMb: 2700);
+    await open(t, weak, const Size(412, 915));
+    expect(find.textContaining('não tem memória suficiente'), findsOneWidget);
+    expect(find.byKey(const Key('baixar')), findsNothing);
     await close(t);
   });
 
-  testWidgets('editor: salva sozinho, desfaz, adiciona parte e guarda versão', (t) async {
+  testWidgets('editar a letra e escolher o estilo pelo cartão', (t) async {
     final (b, id) = await seeded(t);
-    await open(t, b, const Size(384, 832));
-    go(t, '/projeto/$id/letra');
+    await open(t, b, const Size(412, 915));
+    ProviderScope.containerOf(t.element(find.byType(ChatScreen))).read(openProjectProvider.notifier).open(id);
     await settle(t);
-    await t.enterText(find.byKey(const Key('editor_letra')), 'Letra nova');
-    await t.pump(const Duration(milliseconds: 700));
+    await t.scrollUntilVisible(find.byKey(const Key('estilo')), -200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.byKey(const Key('estilo')));
     await settle(t);
-    expect((await t.runAsync(() => b.db.project(id)))!.draft.lyrics, 'Letra nova');
-    expect(find.textContaining('10 de 6000'), findsOneWidget);
-    await t.tap(find.byKey(const Key('desfazer')));
+    await t.tap(find.byKey(const Key('estilo')));
     await settle(t);
-    expect((await t.runAsync(() => b.db.project(id)))!.draft.lyrics, lyrics);
-    await t.tap(find.byKey(const Key('refazer')));
-    await t.tap(find.byKey(const Key('adicionar_parte')));
+    await t.tap(find.text('Samba').last);
     await settle(t);
-    await t.tap(find.text('Ponte'));
-    await t.pump(const Duration(milliseconds: 700));
+    expect((await t.runAsync(() => b.db.project(id)))!.draft.genre, 'Samba');
+    await t.ensureVisible(find.byKey(const Key('editar')));
+    await t.tap(find.byKey(const Key('editar')));
     await settle(t);
-    expect((await t.runAsync(() => b.db.project(id)))!.draft.lyrics, 'Letra nova\n\n[Ponte]\n');
-    await t.tap(find.byKey(const Key('salvar_versao')));
-    await settle(t);
-    await t.tap(find.text('Salvar'));
-    await settle(t);
-    expect(await t.runAsync(() => b.db.lyricsVersions(id)), hasLength(2));
-    await close(t);
-  });
-
-  testWidgets('modo avançado guarda as escolhas', (t) async {
-    final (b, id) = await seeded(t);
-    await open(t, b, const Size(384, 832));
-    go(t, '/projeto/$id/avancado');
-    await settle(t);
-    await t.enterText(find.byKey(const Key('campo_title')), 'Novo título');
-    await t.tap(find.byKey(const Key('genero')));
-    await settle(t);
-    await t.enterText(find.widgetWithText(TextField, 'Pesquisar'), 'sámba');
-    await settle(t);
-    await t.tap(find.widgetWithText(ListTile, 'Samba'));
-    await settle(t);
-    await t.scrollUntilVisible(find.text('Sem vocais'), 200, scrollable: find.byType(Scrollable).first);
-    await t.tap(find.text('Sem vocais'));
+    await t.enterText(find.byKey(const Key('titulo')), 'Novo nome');
+    await t.tap(find.byKey(const Key('salvar')));
     await settle(t);
     final d = (await t.runAsync(() => b.db.project(id)))!.draft;
-    expect((d.title, d.genre, d.instrumental, d.bpm), ('Novo título', 'Samba', true, 130));
-    expect(find.byKey(const Key('abrir_letra')), findsNothing);
+    expect((d.title, d.genre, d.lyrics), ('Novo nome', 'Samba', lyrics));
     await close(t);
+  });
+
+  testWidgets('alvos de toque, rótulos e contraste', (t) async {
+    final handle = t.ensureSemantics();
+    for (final theme in ['dark', 'light']) {
+      final (b, id) = await seeded(t, settings: {'ready': '1', 'theme': theme});
+      await open(t, b, const Size(412, 915));
+      ProviderScope.containerOf(t.element(find.byType(ChatScreen))).read(openProjectProvider.notifier).open(id);
+      await settle(t);
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(t, meetsGuideline(textContrastGuideline));
+      await close(t);
+    }
+    handle.dispose();
   });
 }
