@@ -1,8 +1,23 @@
 # Sonora AI
 
-Aplicativo Android em português que cria músicas cantadas **dentro do próprio celular**. Você conversa: conta a ideia ou cola uma letra pronta, confere e toca em gerar. A música aparece na conversa, com os botões de ouvir, baixar e compartilhar.
+Aplicativo para Android e Windows, em português, que cria músicas cantadas **dentro do próprio aparelho**. Você conversa: conta a ideia ou cola uma letra pronta, confere e toca em gerar. A música aparece na conversa, com os botões de ouvir, baixar e compartilhar.
 
 Não tem conta, servidor, chave de API, assinatura nem anúncio. A internet só é usada para baixar os modelos, uma vez, e para procurar atualizações quando você pede.
+
+## No Windows
+
+A mesma conversa do celular, com mais espaço e controle: painel de ajustes, letra editável ao lado, biblioteca em tabela, player fixo, várias versões por vez, refazer um trecho e mudar o estilo de uma música pronta.
+
+| Item | Mínimo | Confortável |
+|---|---|---|
+| Windows | 10, versão 1903 ou mais nova, 64 bits | 11 |
+| Memória | 8 GB | 16 GB |
+| Placa de vídeo | não precisa | com Vulkan e 6 GB ou mais |
+| Espaço | 6 GB | 20 GB, para ter vários modelos |
+
+O instalador não pede administrador. Ele não tem assinatura digital paga, então o Windows pode mostrar o aviso do SmartScreen na primeira vez.
+
+Músicas, conversas e modelos ficam em `%LOCALAPPDATA%\Sonora AI`. A variável `SONORA_DADOS` muda essa pasta.
 
 ## O que o celular precisa ter
 
@@ -29,7 +44,9 @@ Os dois motores são programas em C++ dentro do APK, executados como processos s
 app/lib/ai/        modelos, escolha por aparelho, download, motores e entendimento do pedido
 app/lib/data/      banco local e estado
 app/lib/ui/        conversa, cartão da música, modelos e menu
+app/lib/ui/desktop janela do computador: painéis, biblioteca, player e configurações
 app/android/       leitura do aparelho, Downloads, compartilhar e serviço em segundo plano
+app/windows/       janela, diálogos do sistema, barra de tarefas e avisos
 scripts/           compilação dos motores e teste no emulador
 ```
 
@@ -40,6 +57,14 @@ export ANDROID_NDK=/caminho/do/ndk
 bash scripts/compilar-motores.sh arm64-v8a
 cd app && flutter pub get && flutter test
 flutter build apk --release --target-platform android-arm64
+```
+
+Para Windows, em um terminal do Visual Studio com o Vulkan SDK:
+
+```powershell
+./scripts/compilar-motores-windows.ps1
+./scripts/preparar-motores.ps1
+cd app; flutter build windows --release
 ```
 
 Sem `app/android/key.properties`, o APK sai sem assinatura. A chave fica fora do repositório e precisa ser sempre a mesma para que uma versão instale por cima da outra.

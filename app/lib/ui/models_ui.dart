@@ -80,11 +80,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ],
           if (d.fit(music) == Fit.tight) Text('Este $deviceWord está no limite. Feche os outros aplicativos antes de gerar.', style: muted),
         ],
-        if (w.downloading) const Padding(padding: EdgeInsets.only(top: 12), child: DownloadCard()),
         if (w.downloadError != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(w.downloadError!, style: TextStyle(color: context.colors.error, height: 1.4))),
         if (!space && !w.downloading) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Falta espaço: são necessários ${formatBytes(need + 800 * 1048576)} livres.', style: TextStyle(color: context.colors.error))),
       ])),
       Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (w.downloading) const Padding(padding: EdgeInsets.only(bottom: 12), child: DownloadCard()),
         if (music != null && !w.downloading && need > 0) ...[
           FilledButton(key: const Key('baixar'), onPressed: space ? () => studio.download(chosen) : null, child: Text('${w.downloadError == null ? 'Baixar' : 'Continuar'} (${formatBytes(need)})')), const SizedBox(height: 4),
           if (!desktop) Text('Use o Wi-Fi.', textAlign: TextAlign.center, style: muted),

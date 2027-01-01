@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0
+
+- Versão para Windows 10 e 11, com instalador e versão portátil
+- Cálculo na placa de vídeo (NVIDIA, AMD ou Intel, por Vulkan) ou no processador, com detecção automática e teste de velocidade
+- No computador: painel de ajustes (duração até 8 minutos, andamento, tom, compasso, qualidade, versões, formato e semente), edição da letra ao lado, biblioteca com pesquisa, player fixo e atalhos
+- Refazer um trecho ou mudar o estilo de uma música pronta
+- Modelos maiores de música e de letra, e arranjador opcional
+- Salva em MP3 de 320 kbps ou WAV de 16 ou 24 bits
+
 ## 2.0.1
 
 - Quando falta um modelo, a conversa mostra um botão para baixar e escreve a letra sozinha ao terminar

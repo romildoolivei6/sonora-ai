@@ -24,6 +24,19 @@ O Equilibrado e o XL não são recomendados sozinhos porque demoram mais.
 
 O Qwen 3.5 4B foi testado e ficou de fora: é maior, mais lento e escreveu pior que o Gemma.
 
+## Só no computador
+
+| Modelo | Download | Para que serve |
+|---|---|---|
+| ACE-Step 1.5 XL Alta (Q8_0) | 6,0 GB | O XL quase igual ao original, para placas de vídeo com 8 GB |
+| ACE-Step 1.5 Estúdio (SFT, 50 etapas) | 3,4 GB | Mais capricho, cerca de 5 vezes mais tempo |
+| ACE-Step 1.5 XL Estúdio (SFT, 50 etapas) | 6,0 GB | O maior da lista, para placas fortes |
+| Gemma 4 E4B (Q4_0) | 4,5 GB | Letra com versos mais variados |
+| Gemma 4 12B (Q4_0) | 6,3 GB | A letra mais natural nos testes |
+| Arranjador 1.7B e 4B | 1,8 e 4,2 GB | Planeja melodia e estrutura antes de criar a música |
+
+Com placa de vídeo, a recomendação usa a memória dela: o modelo de música precisa ficar abaixo de 86% do total. Sem placa, usa até metade da memória do computador. Os modelos Estúdio nunca são recomendados sozinhos, por causa do tempo.
+
 ## Como o aplicativo escolhe
 
 1. Lê a memória, o espaço livre, as instruções do processador e quantos núcleos rápidos ele tem.
