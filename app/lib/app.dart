@@ -101,9 +101,10 @@ class _SonoraAppState extends ConsumerState<SonoraApp> {
     ref.listen(allSongsProvider, (_, next) {
       if (next.value != null) ref.read(playerProvider).refresh(next.value!);
     });
-    ref.listen(noticesProvider, (_, n) {
+    ref.listen(noticesProvider, (_, n) async {
       if (n == null) return;
-      final song = ref.read(allSongsProvider).value?.where((x) => x.id == n.songId).firstOrNull;
+      final song = n.songId == null ? null : await ref.read(dbProvider).song(n.songId!);
+      if (!context.mounted) return;
       _messenger.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(n.text), persist: false, action: song == null ? null : SnackBarAction(label: 'Ouvir', onPressed: () => guard(context, () => ref.read(studioProvider).play([song])))));
     });
     return MaterialApp.router(

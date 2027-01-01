@@ -27,6 +27,7 @@ ThemeData sonoraTheme(Brightness brightness, String accentName) {
     brightness: brightness, primary: primary, onPrimary: onAccent,
     primaryContainer: Color.alphaBlend(primary.withValues(alpha: dark ? 0.22 : 0.12), surface), onPrimaryContainer: dark ? Color.lerp(primary, Colors.white, 0.6)! : Color.lerp(primary, Colors.black, 0.35)!,
     secondary: dark ? cyan : const Color(0xFF0E7F92), onSecondary: dark ? const Color(0xFF05262C) : Colors.white,
+    secondaryContainer: Color.alphaBlend(primary.withValues(alpha: dark ? 0.22 : 0.12), surface), onSecondaryContainer: text,
     error: dark ? const Color(0xFFFF8A8A) : const Color(0xFFB3261E), onError: dark ? const Color(0xFF3B0A0A) : Colors.white,
     surface: bg, onSurface: text, onSurfaceVariant: muted, outline: muted, outlineVariant: line,
     surfaceContainerLowest: bg, surfaceContainerLow: surface, surfaceContainer: surface,
@@ -35,6 +36,7 @@ ThemeData sonoraTheme(Brightness brightness, String accentName) {
     inversePrimary: accent, shadow: Colors.black, scrim: Colors.black,
   );
   final base = ThemeData(colorScheme: scheme, fontFamily: 'Figtree', scaffoldBackgroundColor: bg, splashFactory: InkSparkle.splashFactory);
+  final pill = Color.alphaBlend(primary.withValues(alpha: dark ? 0.3 : 0.16), surface);
   const round = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16)));
   TextStyle title(double s) => TextStyle(fontFamily: 'Sora', fontWeight: FontWeight.w600, fontSize: s, color: text, letterSpacing: -0.2);
   return base.copyWith(
@@ -49,6 +51,8 @@ ThemeData sonoraTheme(Brightness brightness, String accentName) {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: primary, width: 2))),
+    segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(minimumSize: const WidgetStatePropertyAll(Size(48, 48)), side: WidgetStatePropertyAll(BorderSide(color: line)), shape: const WidgetStatePropertyAll(round),
+        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? pill : surface), foregroundColor: WidgetStatePropertyAll(text))),
     chipTheme: ChipThemeData(backgroundColor: surface, selectedColor: scheme.primaryContainer, side: BorderSide(color: line), showCheckmark: false, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))), labelStyle: TextStyle(fontFamily: 'Figtree', fontSize: 14, fontWeight: FontWeight.w500, color: text)),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, showDragHandle: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24)))),

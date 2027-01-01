@@ -136,7 +136,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     final v = _drag ?? (pos.inMilliseconds / total).clamp(0.0, 1.0);
     void seek(double x) => ref.read(playerProvider).seek(Duration(milliseconds: (x * total).round()));
     return Column(children: [
-      Semantics(slider: true, label: 'Posição', value: formatDuration((v * total).round()), onIncrease: () => seek(min(1, v + 5000 / total)), onDecrease: () => seek(max(0, v - 5000 / total)), child: LayoutBuilder(builder: (_, b) {
+      Semantics(slider: true, label: 'Posição', value: formatDuration((v * total).round()), increasedValue: formatDuration(min(total, (v * total).round() + 5000)), decreasedValue: formatDuration(max(0, (v * total).round() - 5000)), onIncrease: () => seek(min(1.0, v + 5000 / total)), onDecrease: () => seek(max(0.0, v - 5000 / total)), child: LayoutBuilder(builder: (_, b) {
         double at(Offset o) => (o.dx / b.maxWidth).clamp(0.0, 1.0);
         return GestureDetector(behavior: HitTestBehavior.opaque, onTapUp: (d) => seek(at(d.localPosition)), onHorizontalDragUpdate: (d) => setState(() => _drag = at(d.localPosition)), onHorizontalDragEnd: (_) {
           if (_drag != null) seek(_drag!);

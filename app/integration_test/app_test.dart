@@ -10,6 +10,7 @@ import 'package:sonora_ai/services/native.dart';
 import 'package:sonora_ai/ui/song_ui.dart';
 
 const server = String.fromEnvironment('SERVIDOR', defaultValue: '10.0.2.2:8080');
+const scripted = bool.fromEnvironment('ROTEIRO');
 const engineWait = int.fromEnvironment('ESPERA_S', defaultValue: 90);
 
 /// Percorre o aplicativo no Android com o backend de verdade. O motor e o assistente são os que estiverem configurados nele.
@@ -22,6 +23,7 @@ void main() {
       errors.add(d.exceptionAsString());
       old?.call(d);
     };
+    debugPrint('SONORA_INICIO');
     await app.main();
     await binding.convertFlutterSurfaceToImage();
 
@@ -134,6 +136,50 @@ void main() {
     await tap(find.byKey(const Key('play')));
     expect(player.player.playing, isFalse);
     await tap(find.byTooltip('Fechar'));
+
+    // Segundo plano: o script do emulador vai para a tela inicial, confere a reprodução e o aviso, pausa pelo sistema e volta.
+    if (scripted) {
+      final life = WidgetsBinding.instance, project = ref.read(projectsProvider).value!.first;
+      await player.seek(Duration.zero);
+      await player.play();
+      await ref.read(studioProvider).submit(project.id, project.draft, ref.read(chosenProvider('music'))!);
+      await wait(1500);
+      final before = player.player.position, clock = Stopwatch()..start();
+      debugPrint('SONORA_FUNDO');
+      while (life.lifecycleState == AppLifecycleState.resumed && clock.elapsed.inSeconds < 60) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      while (life.lifecycleState != AppLifecycleState.resumed && clock.elapsed.inSeconds < 150) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(player.player.position - before, greaterThan(const Duration(seconds: 5)), reason: 'a música precisa continuar em segundo plano');
+      expect(player.player.playing, isFalse, reason: 'o comando de pausa do sistema precisa funcionar');
+      final back = DateTime.now().add(const Duration(seconds: 30));
+      while (ref.read(songsProvider).where((s) => s.offline).length < 2 && DateTime.now().isBefore(back)) {
+        await wait(500);
+      }
+      expect(ref.read(songsProvider).where((s) => s.offline).length, 2, reason: 'a geração feita em segundo plano precisa chegar');
+
+      // Sem internet: música baixada toca, e a conexão volta sozinha.
+      debugPrint('SONORA_SEM_REDE');
+      await wait(6000);
+      await ref.read(serverProvider.notifier).refresh();
+      expect(ref.read(serverProvider).error, isNotNull, reason: 'a rede deveria estar desligada');
+      await player.seek(Duration.zero);
+      await ref.read(studioProvider).play([ref.read(songsProvider).first]);
+      await wait(2500);
+      expect(player.player.position.inMilliseconds, greaterThan(500), reason: 'música baixada toca sem internet');
+      await player.pause();
+      debugPrint('SONORA_COM_REDE');
+      final net = DateTime.now().add(const Duration(seconds: 60));
+      ref.read(studioProvider).pause();
+      await ref.read(studioProvider).resume();
+      while (ref.read(serverProvider).error != null && DateTime.now().isBefore(net)) {
+        await wait(1000);
+        await ref.read(serverProvider.notifier).refresh();
+      }
+      expect(ref.read(serverProvider).ready, isTrue, reason: 'a conexão precisa voltar');
+    }
 
     // Exportação com conversão no backend
     final studio = ref.read(studioProvider), now = ref.read(songsProvider).firstWhere((s) => s.id == song.id);
