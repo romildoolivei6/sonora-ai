@@ -5,23 +5,46 @@ import 'package:material_ui/material_ui.dart';
 import '../ai/composer.dart';
 import '../ai/models.dart';
 import '../core/catalog.dart';
+import '../core/platform.dart';
 import '../core/util.dart';
 import '../data/models.dart';
 import '../data/state.dart';
 import 'models_ui.dart';
 import 'pages.dart';
 import 'song_card.dart';
+import 'panel_state.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class ChatScreen extends ConsumerStatefulWidget {
+class ChatScreen extends ConsumerWidget {
   const ChatScreen({super.key});
   @override
-  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(body: SafeArea(child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [
+          const Logo(size: 30), const SizedBox(width: 10), Expanded(child: Text('Sonora', style: display(context, 20))),
+          OutlinedButton.icon(key: const Key('nova_musica'), style: OutlinedButton.styleFrom(minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => ref.read(openProjectProvider.notifier).open(null), icon: const Icon(Icons.add, size: 20), label: const Text('Nova música')),
+          IconButton(key: const Key('menu'), tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => openMenu(context, ref)),
+        ])),
+        Expanded(child: Conversation(onModels: () => openPage(context, const ModelsScreen()))),
+      ])));
 }
 
-class _ChatScreenState extends ConsumerState<ChatScreen> {
-  final _text = TextEditingController(), _focus = FocusNode();
+/// A conversa: mensagens, cartões e o campo de escrever. É a mesma no celular e no computador.
+class Conversation extends ConsumerStatefulWidget {
+  const Conversation({super.key, required this.onModels});
+  final VoidCallback onModels;
+  @override
+  ConsumerState<Conversation> createState() => _ConversationState();
+}
+
+class _ConversationState extends ConsumerState<Conversation> {
+  final _text = TextEditingController();
+  late final _focus = FocusNode(onKeyEvent: (_, e) {
+    // No computador, Enter envia e Shift+Enter pula linha.
+    if (!desktop || e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.enter || HardwareKeyboard.instance.isShiftPressed || HardwareKeyboard.instance.isControlPressed) return KeyEventResult.ignored;
+    _send();
+    return KeyEventResult.handled;
+  });
   static const _examples = ['Um funk engraçado sobre um analista de TI que saiu de férias', 'Sertanejo para os 40 anos de casamento dos meus pais', 'Uma música infantil para a Helena, que faz 5 anos'];
 
   @override
@@ -33,31 +56,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _send() {
     final t = _text.text;
-    if (t.trim().isEmpty) return;
+    if (t.trim().isEmpty || ref.read(studioProvider).composing != null) return;
     _text.clear();
-    _focus.unfocus();
+    if (!desktop) _focus.unfocus();
     ref.read(studioProvider.notifier).send(t);
-  }
-
-  void _new() {
-    ref.read(openProjectProvider.notifier).open(null);
-    _text.clear();
   }
 
   @override
   Widget build(BuildContext context) {
     final id = ref.watch(openProjectProvider), messages = id == null ? const <ChatMessage>[] : ref.watch(messagesProvider(id)).value ?? const [], w = ref.watch(studioProvider);
+    ref.listen(openProjectProvider, (_, next) {
+      if (next == null) _text.clear();
+    });
     final tasks = {for (final t in ref.watch(tasksProvider).value ?? const <GenTask>[]) t.id: t}, songs = {for (final s in ref.watch(songsProvider).value ?? const <Song>[]) s.taskId: s};
     final lastDraft = messages.where((m) => m.draft != null).lastOrNull?.id, composing = w.composing != null && w.composing == id, studio = ref.read(studioProvider.notifier);
     final missing = studio.active(ModelKind.music) == null;
-    return Scaffold(
-      body: SafeArea(child: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [
-          const Logo(size: 30), const SizedBox(width: 10), Expanded(child: Text('Sonora', style: display(context, 20))),
-          OutlinedButton.icon(key: const Key('nova_musica'), style: OutlinedButton.styleFrom(minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: _new, icon: const Icon(Icons.add, size: 20), label: const Text('Nova música')),
-          IconButton(key: const Key('menu'), tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => openMenu(context, ref)),
-        ])),
-        if (missing || w.downloading) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: w.downloading ? const DownloadCard() : Panel(onTap: () => openPage(context, const ModelsScreen()), child: Row(children: [
+    return Column(children: [
+        if (missing || w.downloading) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: w.downloading ? const DownloadCard() : Panel(onTap: widget.onModels, child: Row(children: [
           Icon(Icons.download, color: context.colors.primary), const SizedBox(width: 12), Expanded(child: Text(w.downloadError ?? 'Baixe o modelo de música para começar.', style: const TextStyle(height: 1.4))), Icon(Icons.chevron_right, color: context.colors.onSurfaceVariant),
         ]))),
         Expanded(child: messages.isEmpty && !composing
@@ -87,8 +102,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (composing) IconButton.filledTonal(key: const Key('parar'), tooltip: 'Parar', constraints: const BoxConstraints.tightFor(width: 50, height: 50), onPressed: studio.cancelCompose, icon: const Icon(Icons.stop_rounded))
           else ListenableBuilder(listenable: _text, builder: (_, _) => IconButton.filled(key: const Key('enviar'), tooltip: 'Enviar', constraints: const BoxConstraints.tightFor(width: 50, height: 50), onPressed: w.composing != null || _text.text.trim().isEmpty ? null : _send, icon: const Icon(Icons.arrow_upward))),
         ])),
-      ])),
-    );
+    ]);
   }
 }
 
@@ -115,7 +129,7 @@ class NeedModelCard extends ConsumerWidget {
     final w = ref.watch(studioProvider), studio = ref.read(studioProvider.notifier), words = m.content == ModelKind.lyrics.name, kind = words ? ModelKind.lyrics : ModelKind.music;
     final model = studio.device.best(kind), ready = studio.active(kind) != null, waiting = model != null && w.queue.contains(model.id);
     final text = ready ? (words ? 'O modelo que escreve letras está pronto.' : 'O modelo de música está pronto. Toque em gerar.')
-        : model == null ? (words ? 'Este celular não tem memória para o modelo que escreve letras. Cole uma letra pronta e eu faço a música.' : 'Este celular não tem memória para os modelos de música.')
+        : model == null ? (words ? 'Este $deviceWord não tem memória para o modelo que escreve letras. Cole uma letra pronta e eu faço a música.' : 'Este $deviceWord não tem memória para os modelos de música.')
         : waiting ? (words ? 'Baixando o modelo que escreve letras. Quando terminar, eu escrevo a sua.' : 'Baixando o modelo de música. Quando terminar, toque em gerar.')
         : words ? 'Falta baixar o modelo que escreve letras, uma vez só. Depois ele funciona sem internet. Se preferir, cole uma letra pronta.' : 'Falta baixar o modelo que cria a música, uma vez só. Depois ele funciona sem internet.';
     return Panel(key: const Key('falta_modelo'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -148,7 +162,7 @@ class DraftCard extends ConsumerWidget {
   final String projectId;
   final bool editable;
 
-  static const _lengths = {0: 'Automática', 30: 'Prévia de 30 s', 60: '1 minuto', 90: '1 min 30 s', 120: '2 minutos', 180: '3 minutos', 240: '4 minutos'};
+  static Map<int, String> get _lengths => {0: 'Automática', 30: 'Prévia de 30 s', 60: '1 minuto', 90: '1 min 30 s', 120: '2 minutos', 180: '3 minutos', 240: '4 minutos', if (desktop) ...{360: '6 minutos', 480: '8 minutos'}};
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -162,7 +176,7 @@ class DraftCard extends ConsumerWidget {
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text(d.title.isEmpty ? 'Sem título' : d.title, style: display(context, 19, weight: FontWeight.w600))),
-        if (editable) IconButton(key: const Key('editar'), tooltip: 'Editar título e letra', icon: const Icon(Icons.edit_outlined), onPressed: () => openPage(context, EditScreen(d, projectId: projectId))),
+        if (editable) IconButton(key: const Key('editar'), tooltip: 'Editar título e letra', icon: const Icon(Icons.edit_outlined), onPressed: () => desktop ? ref.read(panelProvider.notifier).show(1) : openPage(context, EditScreen(d, projectId: projectId))),
       ]),
       if (d.lyrics.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText(d.lyrics, style: const TextStyle(height: 1.6, fontSize: 15.5))),
       if (editable) ...[
@@ -183,9 +197,9 @@ class DraftCard extends ConsumerWidget {
         ]),
         if (isPreview(d)) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Nesta duração, só o começo da letra é cantado.', style: muted)),
         const SizedBox(height: 12),
-        FilledButton.icon(key: const Key('gerar'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), icon: const Icon(Icons.graphic_eq), label: const Text('Gerar música'), onPressed: w.generating != null || w.composing != null ? null : () => studio.generate(projectId, d)),
+        FilledButton.icon(key: const Key('gerar'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), icon: const Icon(Icons.graphic_eq), label: Text(studio.versions > 1 ? 'Gerar ${studio.versions} versões' : 'Gerar música'), onPressed: w.busy || w.composing != null ? null : () => studio.generate(projectId, d, count: studio.versions)),
         const SizedBox(height: 8),
-        Text(w.generating != null ? 'Espere a música atual terminar.' : 'Leva cerca de $minutes min neste celular${studio.calibrated ? '' : ' (estimativa)'}.', key: const Key('tempo'), style: muted),
+        Text(w.busy ? 'Espere a criação atual terminar.' : 'Leva cerca de $minutes min${studio.versions > 1 ? ' cada uma' : ''} neste $deviceWord${studio.calibrated ? '' : ' (estimativa)'}.', key: const Key('tempo'), style: muted),
       ],
     ]));
   }

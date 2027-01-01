@@ -10,7 +10,7 @@ import 'models.dart';
 /// Baixa os modelos com retomada e confere cada arquivo antes de usar.
 class Downloader {
   Downloader(this.dir, {String Function(ModelFile)? urlOf}) : _url = urlOf ?? ((f) => f.url);
-  final Directory dir;
+  Directory dir;
   final String Function(ModelFile) _url;
   var _stop = false;
   HttpClient? _client;
@@ -87,6 +87,32 @@ class Downloader {
         await sink?.close();
       } catch (_) {/* o erro original já está a caminho */}
       client.close(force: true);
+    }
+  }
+
+  /// Muda a pasta dos modelos e leva junto o que já foi baixado.
+  Future<void> moveTo(Directory target, {void Function(String name)? onFile}) async {
+    if (target.absolute.path == dir.absolute.path) return;
+    target.createSync(recursive: true);
+    final files = dir.existsSync() ? dir.listSync().whereType<File>().where((f) => RegExp(r'\.(gguf|parcial)$').hasMatch(f.path)).toList() : <File>[];
+    final done = <File>[];
+    for (final f in files) {
+      final name = f.uri.pathSegments.last, to = File('${target.path}${Platform.pathSeparator}$name');
+      onFile?.call(name);
+      try {
+        if (to.existsSync() && to.lengthSync() == f.lengthSync()) {
+          done.add(f);
+          continue;
+        }
+        await f.copy(to.path);
+        done.add(f);
+      } on FileSystemException {
+        throw const AiError('Não consegui copiar os modelos para a pasta nova. Verifique o espaço livre. A pasta antiga continua valendo.');
+      }
+    }
+    dir = target;
+    for (final f in done) {
+      f.deleteSync();
     }
   }
 

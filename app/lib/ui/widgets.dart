@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/engines.dart';
+import '../core/platform.dart';
 import '../data/models.dart';
 import '../data/state.dart';
 import '../services/cover_art.dart';
@@ -156,5 +157,7 @@ class SubPage extends StatelessWidget {
   final String title;
   final List<Widget> children;
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(title)), body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: children)));
+  Widget build(BuildContext context) => desktop
+      ? ListView(padding: const EdgeInsets.fromLTRB(28, 24, 28, 32), children: [Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(title, style: display(context, 26)), const SizedBox(height: 14), ...children])))])
+      : Scaffold(appBar: AppBar(title: Text(title)), body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: children)));
 }

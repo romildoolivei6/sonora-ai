@@ -1,10 +1,36 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
-/// Funções do Android escritas em Kotlin (MainActivity.kt e WorkService.kt).
+/// Funções do sistema. No Android, em MainActivity.kt e WorkService.kt; no Windows, em native_channel.cpp.
 class Native {
   static const _ch = MethodChannel('sonora/native');
 
-  static Future<Map<String, dynamic>> device() async => (await _ch.invokeMapMethod<String, dynamic>('device'))!;
+  static Future<Map<String, dynamic>> device({String path = ''}) async => (await _ch.invokeMapMethod<String, dynamic>('device', {'path': path}))!;
+
+  // --- só no Windows ---
+  static Future<String> downloads() async => await _ch.invokeMethod<String>('downloads') ?? '';
+  static Future<String?> pickFolder(String title) async => _filled(await _ch.invokeMethod<String>('pickFolder', {'title': title}));
+  static Future<String?> pickSave(String name, String ext) async => _filled(await _ch.invokeMethod<String>('pickSave', {'name': name, 'ext': ext}));
+  static Future<void> reveal(String path) => _ch.invokeMethod('reveal', {'path': path});
+  static Future<void> openFolder(String path) => _ch.invokeMethod('openFolder', {'path': path});
+
+  /// O motor com este número de processo termina junto com o aplicativo.
+  static Future<void> guard(int pid) => _ch.invokeMethod('guard', {'pid': pid});
+  static String? _filled(String? s) => s == null || s.isEmpty ? null : s;
+
+  /// Copia para [folder] sem sobrescrever nada. Devolve o caminho final.
+  static Future<String> copyTo(String path, String folder, String name) async {
+    final dot = name.lastIndexOf('.'), base = name.substring(0, dot), ext = name.substring(dot);
+    var to = File('$folder${Platform.pathSeparator}$name');
+    for (var n = 2; to.existsSync(); n++) {
+      to = File('$folder${Platform.pathSeparator}$base ($n)$ext');
+    }
+    await to.parent.create(recursive: true);
+    await File(path).copy(to.path);
+    return to.path;
+  }
+
   static Future<void> saveToDownloads(String path, String name, String mime) => _ch.invokeMethod('saveToDownloads', {'path': path, 'name': name, 'mime': mime});
 
   /// Abre o menu de compartilhar do Android.

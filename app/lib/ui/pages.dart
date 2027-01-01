@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/util.dart';
 import '../data/state.dart';
 import '../services/native.dart';
@@ -74,13 +75,19 @@ class ChatsScreen extends ConsumerWidget {
   }
 }
 
-class AboutScreen extends ConsumerStatefulWidget {
+class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
   @override
-  ConsumerState<AboutScreen> createState() => _AboutScreenState();
+  Widget build(BuildContext context) => const SubPage(title: 'Sobre', children: [AboutContent()]);
 }
 
-class _AboutScreenState extends ConsumerState<AboutScreen> {
+class AboutContent extends ConsumerStatefulWidget {
+  const AboutContent({super.key});
+  @override
+  ConsumerState<AboutContent> createState() => _AboutContentState();
+}
+
+class _AboutContentState extends ConsumerState<AboutContent> {
   var _busy = false;
   double? _progress;
 
@@ -108,16 +115,16 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   Widget build(BuildContext context) {
     final v = ref.watch(bootProvider).version;
     Widget part(String t, String s) => Padding(padding: const EdgeInsets.only(top: 22), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t, style: display(context, 17, weight: FontWeight.w600)), const SizedBox(height: 6), Text(s, style: const TextStyle(height: 1.55, fontSize: 15.5))]));
-    return SubPage(title: 'Sobre', children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 16), const Center(child: Logo(size: 84)), const SizedBox(height: 16),
       Text('Sonora AI', textAlign: TextAlign.center, style: display(context, 26)), Text('Versão $v', textAlign: TextAlign.center, style: TextStyle(color: context.colors.onSurfaceVariant)), const SizedBox(height: 20),
       if (_progress != null) LinearProgressIndicator(value: _progress) else OutlinedButton(onPressed: _busy ? null : _update, child: Text(_busy ? 'Consultando...' : 'Verificar atualizações')),
-      part('Privacidade', 'Letra e música são criadas no próprio celular. O aplicativo só usa a internet para baixar os modelos do Hugging Face e, quando você pede, para procurar atualizações no GitHub.'),
+      part('Privacidade', 'Letra e música são criadas no próprio $deviceWord. O aplicativo só usa a internet para baixar os modelos do Hugging Face e, quando você pede, para procurar atualizações no GitHub.'),
       part('Modelos', 'A música é feita pelo ACE-Step 1.5, com licença MIT. As letras, pelo Gemma 4 ou pelo Qwen 3.5, com licença Apache 2.0. Os motores são o acestep.cpp e o llama.cpp, com licença MIT.'),
       part('Direitos', 'Use letras suas ou com autorização. O Sonora não imita a voz de pessoas reais. O resultado pode, por acaso, lembrar músicas existentes: ouça antes de publicar.'),
       const SizedBox(height: 20),
       TextButton(onPressed: () => showLicensePage(context: context, applicationName: 'Sonora AI', applicationVersion: v), child: const Text('Licenças')),
-      TextButton(onPressed: () {
+      if (!desktop) TextButton(onPressed: () {
         final d = ref.read(bootProvider).device;
         Clipboard.setData(ClipboardData(text: 'Sonora $v\n${d.name}\nMemória: ${d.ramMb} MB\nNúcleos rápidos: ${d.threads}\nNível: ${d.level}\nVelocidade: ${ref.read(settingsProvider)['speed'] ?? 'ainda não medida'}'));
         context.toast('Dados do aparelho copiados');

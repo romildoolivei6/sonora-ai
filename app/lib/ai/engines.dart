@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../core/platform.dart';
+import '../services/native.dart';
 import 'models.dart';
 
 class AiError implements Exception {
@@ -23,24 +25,44 @@ class Progress {
   final String label;
 }
 
-/// Interpreta as linhas do ACE-Step: 8 etapas de criação e depois os blocos de áudio.
-class ProgressReader {
-  ProgressReader(this.seconds);
-  final int seconds;
+/// Segundos de criação e de montagem do áudio em 4 núcleos ARM de servidor, com o modelo Leve. Serve de régua para as previsões.
+({double create, double render}) reference(num secs, {int steps = 8, double heavy = 1}) => (create: 4 + (24 + 1.37 * secs) * steps / 8 * heavy, render: 3.7 * secs);
 
-  /// Parte do tempo total gasta na criação, medida em ARM. O resto é a montagem do áudio.
-  static const _createShare = 0.38;
+/// Interpreta as linhas do ACE-Step: arranjo (quando há), etapas de criação e blocos de áudio.
+class ProgressReader {
+  ProgressReader(this.seconds, {int steps = 8, double heavy = 1, this.planned = false}) {
+    final t = reference(seconds, steps: steps, heavy: heavy);
+    _start = planned ? 0.3 : 0.0;
+    _share = _start + (1 - _start) * t.create / (t.create + t.render);
+  }
+  final int seconds;
+  final bool planned;
+
+  /// Onde a criação começa e termina na barra. O resto é a montagem do áudio.
+  late final double _start, _share;
+
   Progress? read(String line) {
+    final code = planned ? RegExp(r'\[LM-Phase2\] Step \d+, \d+ active, (\d+) total codes').firstMatch(line) : null;
+    if (code != null) return Progress((0.02 + 0.27 * int.parse(code.group(1)!) / (seconds * 5)).clamp(0.02, 0.29), 'Planejando o arranjo');
     final step = RegExp(r'\[DiT\] Step (\d+)/(\d+)').firstMatch(line);
     if (step != null) {
       final a = int.parse(step.group(1)!), b = int.parse(step.group(2)!);
-      return Progress(0.03 + (_createShare - 0.03) * a / b, 'Criando a música');
+      return Progress(_start + 0.03 + (_share - _start - 0.03) * a / b, 'Criando a música');
     }
-    if (line.contains('[VAE]') && line.contains('Loaded')) return const Progress(_createShare, 'Montando o áudio');
+    if (line.contains('[VAE]') && line.contains('Loaded')) return Progress(_share, 'Montando o áudio');
     final tile = RegExp(r'\[VAE\] Tile (\d+)/(\d+)').firstMatch(line);
-    if (tile != null) return Progress(_createShare + (0.99 - _createShare) * int.parse(tile.group(1)!) / int.parse(tile.group(2)!), 'Montando o áudio');
-    return line.contains('[TextEncoder]') || line.contains('Load TextEnc') ? const Progress(0.02, 'Lendo a letra') : null;
+    if (tile != null) return Progress(_share + (0.99 - _share) * int.parse(tile.group(1)!) / int.parse(tile.group(2)!), 'Montando o áudio');
+    return line.contains('[TextEncoder]') || line.contains('Load TextEnc') ? Progress(_start + 0.02, 'Lendo a letra') : null;
   }
+}
+
+String _exe(Device d, String android, String folder, String name) => desktop ? [d.libDir, folder, Platform.isWindows ? '$name.exe' : name].join(Platform.pathSeparator) : '${d.libDir}/lib${android}_v${d.level}.so';
+
+/// Abre um motor e garante que ele termine junto com o aplicativo.
+Future<Process> _open(String exe, List<String> args, Directory work, Map<String, String> env) async {
+  final p = await Process.start(exe, args, workingDirectory: work.path, environment: {'TMPDIR': work.path, if (!desktop) 'HOME': work.path, ...env});
+  if (desktop) unawaited(Native.guard(p.pid).catchError((Object _) {}));
+  return p;
 }
 
 /// ACE-Step 1.5 em C++, executado como processo separado. Um travamento dele não derruba o aplicativo.
@@ -49,14 +71,29 @@ class MusicEngine {
   var _cancelled = false;
   bool get busy => _p != null;
 
-  Future<File> generate({required Device device, required Directory models, required Directory work, required Map<String, dynamic> request, required void Function(Progress) onProgress}) async {
+  /// [source]: música pronta, quando o pedido é alterar uma.
+  Future<File> generate({required Device device, required Directory models, required Directory work, required Map<String, dynamic> request, double heavy = 1, File? source, required void Function(Progress) onProgress}) async {
     _cancelled = false;
-    final req = File('${work.path}/musica.json')..writeAsStringSync(jsonEncode(request));
-    final reader = ProgressReader(request['duration'] as int), tail = <String>[];
-    final p = _p = await Process.start('${device.libDir}/libace_v${device.level}.so', ['--models', models.path, '--request', req.path, '--vae-chunk', '384', '--vae-overlap', '24'],
-        workingDirectory: work.path, environment: {'ACE_THREADS': '${device.threads}', 'TMPDIR': work.path, 'HOME': work.path});
+    var req = File('${work.path}/musica.json')..writeAsStringSync(jsonEncode(request));
+    final planned = request['lm_model'] != null, where = desktop ? ['--device', device.gpu?.id ?? 'CPU'] : const <String>[];
+    final reader = ProgressReader(request['duration'] as int, steps: request['inference_steps'] as int, heavy: heavy, planned: planned);
+    if (planned) {
+      await _run(_exe(device, 'ace', 'musica', 'ace-lm'), ['--models', models.path, '--request', req.path, ...where], device, work, reader, onProgress);
+      req = File('${work.path}/musica0.json');
+    }
+    // Blocos de 384 gastam pouca memória; com folga na placa de vídeo, blocos maiores são mais rápidos.
+    final roomy = (device.gpu?.vramMb ?? 0) >= 7000;
+    await _run(_exe(device, 'ace', 'musica', 'ace-synth'), ['--models', models.path, '--request', req.path, '--vae-chunk', roomy ? '1024' : '384', '--vae-overlap', roomy ? '64' : '24', if (source != null) ...['--src-audio', source.path], ...where], device, work, reader, onProgress);
+    final ext = request['output_format'] == 'mp3' ? 'mp3' : 'wav', out = File('${work.path}/musica${planned ? '00' : '0'}.$ext');
+    if (out.existsSync() && out.lengthSync() > 1000) return out;
+    throw const AiError('O motor terminou sem criar o áudio. Tente de novo.');
+  }
+
+  Future<void> _run(String exe, List<String> args, Device device, Directory work, ProgressReader reader, void Function(Progress) onProgress) async {
+    final tail = <String>[];
+    final p = _p = await _open(exe, args, work, {'ACE_THREADS': '${device.threads}'});
     try {
-      p.stdout.drain<void>();
+      unawaited(p.stdout.drain<void>());
       await for (final line in p.stderr.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
         tail.add(line);
         if (tail.length > 40) tail.removeAt(0);
@@ -65,13 +102,18 @@ class MusicEngine {
       }
       final code = await p.exitCode;
       if (_cancelled) throw const Cancelled();
-      final out = File('${work.path}/musica0.mp3');
-      if (code == 0 && out.existsSync() && out.lengthSync() > 1000) return out;
-      throw AiError(explainExit(code, tail));
+      if (code != 0) {
+        final e = explainExit(code, tail, gpu: device.gpu != null);
+        lastLog = '$e\n\n${tail.join('\n')}';
+        throw AiError(e);
+      }
     } finally {
       _p = null;
     }
   }
+
+  /// Últimas linhas do motor quando algo deu errado, para o diagnóstico.
+  static String lastLog = '';
 
   void cancel() {
     _cancelled = true;
@@ -79,12 +121,24 @@ class MusicEngine {
   }
 }
 
-String explainExit(int code, List<String> tail) {
+String explainExit(int code, List<String> tail, {bool gpu = false}) {
   final text = tail.join('\n');
-  if (code == -9 || code == 137 || text.contains('OOM') || text.contains('failed to alloc')) return 'Faltou memória no celular. Feche outros aplicativos ou escolha um modelo mais leve em Modelos de IA.';
+  if (gpu && RegExp('OutOfDeviceMemory|out of memory|failed to allocate|ErrorOutOf', caseSensitive: false).hasMatch(text)) return 'Faltou memória na placa de vídeo. Escolha um modelo mais leve, ou o processador, em Configurações.';
+  if (gpu && RegExp('ErrorDeviceLost|device lost|vk::', caseSensitive: false).hasMatch(text)) return 'A placa de vídeo parou de responder. Atualize o driver dela ou escolha o processador em Configurações.';
+  if (code == -9 || code == 137 || code == -1073741801 || text.contains('OOM') || text.contains('failed to alloc')) return 'Faltou memória no $deviceWord. Feche outros aplicativos ou escolha um modelo mais leve em Modelos de IA.';
   if (text.contains('cannot load') || text.contains('Mmap failed') || text.contains('registry needs')) return 'Um arquivo do modelo está com problema. Apague o modelo e baixe de novo em Modelos de IA.';
-  if (code == -4) return 'O processador deste celular não é compatível com o motor de música.';
+  if (code == -4 || code == -1073741795) return 'O processador deste $deviceWord não é compatível com o motor de música.';
   return 'O motor parou antes de terminar (código $code). Tente de novo.';
+}
+
+/// Pergunta ao motor quais placas de vídeo ele consegue usar.
+Future<List<Gpu>> findGpus(Device d) async {
+  try {
+    final r = await Process.run(_exe(d, 'llama', 'letras', 'llama-server'), ['--list-devices'], stdoutEncoding: const Utf8Codec(allowMalformed: true), stderrEncoding: const Utf8Codec(allowMalformed: true)).timeout(const Duration(seconds: 30));
+    return Gpu.parse('${r.stdout}\n${r.stderr}').where((g) => !g.software).toList();
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// Modelo de letras: llama.cpp escutando só dentro do celular, com senha nova a cada abertura.
@@ -98,7 +152,8 @@ class LyricEngine {
   var _cancelled = false;
 
   Future<void> _start(Device d, File model, Directory work) async {
-    if (_p != null && _model == model.path) return;
+    final id = '${model.path}|${d.gpu?.id}|${d.threads}';
+    if (_p != null && _model == id) return;
     await stop();
     final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     _port = probe.port;
@@ -106,9 +161,9 @@ class LyricEngine {
     final r = Random.secure();
     _key = List.generate(24, (_) => r.nextInt(36).toRadixString(36)).join();
     final tail = <String>[];
-    final p = _p = await Process.start('${d.libDir}/libllama_v${d.level}.so', ['-m', model.path, '-t', '${d.threads}', '-c', '3072', '-np', '1', '-b', '256', '--host', '127.0.0.1', '--port', '$_port', '--reasoning-budget', '0', '--no-webui', if (d.ramMb < 7000) '--no-repack'],
-        workingDirectory: work.path, environment: {'LLAMA_API_KEY': _key, 'TMPDIR': work.path, 'HOME': work.path, 'LLAMA_CACHE': work.path});
-    _model = model.path;
+    final p = _p = await _open(_exe(d, 'llama', 'letras', 'llama-server'), ['-m', model.path, '-t', '${d.threads}', '-c', '${desktop ? 6144 : 3072}', '-np', '1', '-b', desktop ? '512' : '256', '--host', '127.0.0.1', '--port', '$_port', '--reasoning-budget', '0', '--no-webui',
+      if (desktop) ...['--device', d.gpu?.id ?? 'none'] else if (d.ramMb < 7000) '--no-repack'], work, {'LLAMA_API_KEY': _key, 'LLAMA_CACHE': work.path});
+    _model = id;
     int? exit;
     p.exitCode.then((c) {
       exit = c;
@@ -140,7 +195,8 @@ class LyricEngine {
     final code = exit ?? -9;
     await stop();
     if (_cancelled) throw const Cancelled();
-    throw AiError(explainExit(code, tail));
+    MusicEngine.lastLog = tail.join('\n');
+    throw AiError(explainExit(code, tail, gpu: d.gpu != null));
   }
 
   Future<String> write({required Device device, required File model, required Directory work, required List<Map<String, String>> messages, void Function(String)? onText}) async {

@@ -77,6 +77,9 @@ void main() {
       seen.add(r.read(l)!.fraction);
     }
     expect(seen, orderedEquals([...seen]..sort()));
+    final planned = ProgressReader(30, planned: true);
+    expect(planned.read('[LM-Phase2] Step 50, 1 active, 75 total codes, 9.0 tok/s')!.fraction, closeTo(0.155, 0.01));
+    expect(planned.read('[DiT] Step 1/8 t=1')!.fraction, greaterThan(0.3));
     expect(r.read('qualquer outra coisa'), isNull);
     expect(explainExit(-9, const []), contains('memória'));
   });

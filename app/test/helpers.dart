@@ -20,6 +20,7 @@ const draft = Draft(title: 'Férias do TI', genre: 'Funk', mood: 'Engraçado', v
 const written = 'Título: Férias do Romildo\nEstilo: Funk\nClima: Engraçado\nVoz: masculina\nLetra:\n$lyrics';
 
 final nativeCalls = <MethodCall>[];
+String downloadsDir = '', picked = '';
 
 /// Plugins do Android não existem no computador que roda os testes: respondem vazio.
 void mockPlugins() {
@@ -30,7 +31,7 @@ void mockPlugins() {
   nativeCalls.clear();
   m.setMockMethodCallHandler(const MethodChannel('sonora/native'), (c) async {
     nativeCalls.add(c);
-    return c.method == 'askNotifications' ? true : null;
+    return switch (c.method) { 'askNotifications' => true, 'downloads' => downloadsDir, 'pickFolder' || 'pickSave' => picked, _ => null };
   });
 }
 
@@ -62,26 +63,36 @@ void fakeModel(Boot b, String id) {
 }
 
 /// Motores de mentira, com as mesmas mensagens dos verdadeiros.
-Directory fakeEngines({String music = '', String? answer}) {
+Directory fakeEngines({String music = '', String? answer, String gpus = ''}) {
   final d = Directory.systemTemp.createTempSync('motores');
   void script(String name, String body) {
-    File('${d.path}/$name').writeAsStringSync(body);
+    File('${d.path}/$name')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(body);
     Process.runSync('chmod', ['755', '${d.path}/$name']);
   }
 
-  script('libace_v1.so', '''#!/bin/bash
+  final synth = '''#!/bin/bash
 echo "[TextEncoder] Load" >&2
 for i in 1 2 3 4 5 6 7 8; do echo "[DiT] Step \$i/8 t=0.5" >&2; sleep 0.03; done
 $music
 echo "[VAE] Loaded: 5 blocks" >&2
 echo "[VAE] Tile 1/2" >&2
 echo "[VAE] Tile 2/2" >&2
+echo "\$@" > argumentos.txt
 cp "\$4" pedido.json
-head -c 4000 /dev/zero > musica0.mp3
-''');
+grep -q '"output_format":"wav' "\$4" && ext=wav || ext=mp3
+head -c 4000 /dev/zero > "\$(basename "\$4" .json)0.\$ext"
+''';
+  script('libace_v1.so', synth);
+  script('musica/ace-synth', synth);
+  script('musica/ace-lm', '#!/bin/bash\nfor i in 10 50 140; do echo "[LM-Phase2] Step \$i, 1 active, \$i total codes, 9 tok/s" >&2; done\ncp "\$4" musica0.json\n');
   final text = File('${d.path}/resposta.txt')..writeAsStringSync(answer ?? written);
-  script('libllama_v1.so', '''#!/usr/bin/env python3
+  final llama = '''#!/usr/bin/env python3
 import http.server, json, os, sys
+if "--list-devices" in sys.argv:
+    print("""Available devices:\n$gpus""")
+    sys.exit()
 porta = int(sys.argv[sys.argv.index("--port") + 1])
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -95,7 +106,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": p + " "}}]}) + "\\n\\n").encode()); self.wfile.flush()
             self.wfile.write(b"data: [DONE]\\n\\n")
 http.server.ThreadingHTTPServer(("127.0.0.1", porta), H).serve_forever()
-''');
+''';
+  script('libllama_v1.so', llama);
+  script('letras/llama-server', llama);
   return d;
 }
 

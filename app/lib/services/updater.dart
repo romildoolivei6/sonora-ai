@@ -4,6 +4,7 @@ import 'dart:io';
 import '../ai/downloader.dart';
 import '../ai/engines.dart';
 import '../ai/models.dart';
+import '../core/platform.dart';
 import '../core/util.dart';
 
 const updateRepo = 'romildoolivei6/sonora-ai';
@@ -33,10 +34,10 @@ Future<Release?> checkUpdate(String installed) async {
   }
   final version = (j['tag_name'] as String).replaceFirst('v', '');
   if (compareVersions(version, installed) <= 0) return null;
-  final apk = (j['assets'] as List).cast<Map<String, dynamic>>().where((a) => (a['name'] as String).endsWith('.apk')).firstOrNull;
+  final apk = (j['assets'] as List).cast<Map<String, dynamic>>().where((a) => (a['name'] as String).endsWith(desktop ? '-Setup.exe' : '.apk')).firstOrNull;
   final hash = (apk?['digest'] as String? ?? '').replaceFirst('sha256:', '');
   if (apk == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) throw const AiError('A versão nova foi anunciada, mas o arquivo ainda não pode ser conferido.');
-  return Release(version, (j['body'] as String? ?? '').trim(), ModelFile('sonora-$version.apk', '', apk['size'] as int, hash), apk['browser_download_url'] as String);
+  return Release(version, (j['body'] as String? ?? '').trim(), ModelFile(desktop ? 'SonoraAI-$version-Setup.exe' : 'sonora-$version.apk', '', apk['size'] as int, hash), apk['browser_download_url'] as String);
 }
 
 Future<String> downloadUpdate(Release r, Directory dir, void Function(double) onProgress) async {

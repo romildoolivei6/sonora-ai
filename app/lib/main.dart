@@ -1,20 +1,27 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'ai/downloader.dart';
 import 'ai/models.dart';
 import 'app.dart';
+import 'core/platform.dart';
 import 'data/database.dart';
 import 'data/state.dart';
 import 'services/native.dart';
 import 'services/player.dart';
 
-Future<Boot> boot() async {
+Future<Boot> boot() async => desktop ? _bootWindows() : _bootAndroid();
+
+Future<Boot> _bootAndroid() async {
   final paths = Paths((await getApplicationSupportDirectory()).path, (await getTemporaryDirectory()).path);
   final db = await AppDatabase.open('${paths.docs}/sonora.db');
   await db.cleanUp();
@@ -25,6 +32,21 @@ Future<Boot> boot() async {
   );
   await SonoraPlayer.configureSession();
   return Boot(db: db, paths: paths, player: player, settings: await db.settings(), device: Device.fromMap(await Native.device()), downloader: Downloader(paths.models), version: (await PackageInfo.fromPlatform()).version);
+}
+
+Future<Boot> _bootWindows() async {
+  JustAudioMediaKit.title = 'Sonora AI';
+  JustAudioMediaKit.ensureInitialized();
+  // SONORA_DADOS permite guardar tudo em outra pasta, como em um pen drive.
+  final root = Platform.environment['SONORA_DADOS'] ?? '${Platform.environment['LOCALAPPDATA']}\\Sonora AI', paths = Paths('$root\\dados', '$root\\temp');
+  Directory(paths.cache).createSync(recursive: true);
+  sqfliteFfiInit();
+  final db = await AppDatabase.open('${paths.docs}\\sonora.db', factory: databaseFactoryFfi);
+  await db.cleanUp();
+  final settings = await db.settings(), models = Directory(settings['models_dir'] ?? '$root\\modelos')..createSync(recursive: true);
+  final engines = '${File(Platform.resolvedExecutable).parent.path}\\motores';
+  return Boot(db: db, paths: paths, settings: settings, downloader: Downloader(models), version: (await PackageInfo.fromPlatform()).version,
+      player: SonoraPlayer((s) => paths.audio(s.file!), (s) => s.cover == null ? null : paths.cover(s.cover!)), device: Device.fromWindows(await Native.device(path: models.path), engines));
 }
 
 Widget sonora(Boot b) => ProviderScope(retry: (_, _) => null, overrides: [bootProvider.overrideWithValue(b)], child: const SonoraApp());

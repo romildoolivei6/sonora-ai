@@ -1,4 +1,5 @@
 import '../core/catalog.dart';
+import '../core/platform.dart';
 import '../core/util.dart';
 import '../data/lyrics.dart';
 import '../data/models.dart';
@@ -45,10 +46,10 @@ int? detectDuration(String text) {
   if (min != null) {
     final m = int.parse(min.group(1)!), rest = min.group(2);
     final s = rest == null ? 0 : rest.length == 1 ? int.parse(rest) * 6 : int.parse(rest);
-    return (m * 60 + s).clamp(20, 240);
+    return (m * 60 + s).clamp(20, maxSeconds);
   }
   final sec = RegExp(r'\b(\d{2,3})\s*(?:s|seg|segundos)\b').firstMatch(t);
-  return sec == null ? null : int.parse(sec.group(1)!).clamp(20, 240);
+  return sec == null ? null : int.parse(sec.group(1)!).clamp(20, maxSeconds);
 }
 
 /// Separa a letra colada do pedido que veio junto, como "faz um sertanejo com essa letra:".
@@ -169,7 +170,7 @@ int naturalDuration(Draft d) {
   return ((lines * 3.6 + 14) / 5).round().clamp(6, 48) * 5;
 }
 
-int durationOf(Draft d) => d.durationS > 0 ? d.durationS.clamp(20, 240) : naturalDuration(d);
+int durationOf(Draft d) => d.durationS > 0 ? d.durationS.clamp(d.edit == null ? 20 : 5, maxSeconds) : naturalDuration(d);
 
 /// Em uma prévia curta, canta só as primeiras partes que cabem, em vez de atropelar a letra inteira.
 String lyricsThatFit(Draft d) {
@@ -200,13 +201,20 @@ String _sectionName(String name) {
 }
 
 /// Pedido no formato do motor (AceRequest). Os estilos vão em inglês e a letra em português.
-Map<String, dynamic> engineRequest(Draft d, {required String model, required int seed}) {
+int stepsOf(Draft d, int base) => d.quality == 0 ? base ~/ 2 : d.quality == 2 ? base + base ~/ 2 : base;
+
+Map<String, dynamic> engineRequest(Draft d, {required String model, required int seed, int steps = 8, String format = 'mp3', String planner = ''}) {
   final g = genreOf(d.genre);
   return {
     'synth_model': model,
     'caption': [g.tags, if (d.extra.isNotEmpty) d.extra, ?_moods[fold(d.mood)], voices[d.voice] ?? voices['Masculina']!, if (!d.instrumental) 'Brazilian Portuguese vocals, clear vocals', 'polished production'].join(', '),
     'lyrics': d.instrumental ? '[Instrumental]' : parseSections(lyricsThatFit(d)).map((s) => '[${_sectionName(s.name)}]${s.text.isEmpty ? '' : '\n${s.text}'}').join('\n\n'),
-    'bpm': d.bpm ?? g.bpm, 'duration': durationOf(d), 'timesignature': '4', 'vocal_language': 'pt', 'inference_steps': 8, 'seed': seed, 'output_format': 'mp3', 'mp3_bitrate': 192,
+    'bpm': d.bpm ?? g.bpm, 'duration': durationOf(d), 'timesignature': d.time.isEmpty ? '4' : d.time, if (d.key.isNotEmpty) 'keyscale': d.key, 'vocal_language': 'pt', 'inference_steps': stepsOf(d, steps), 'seed': seed, 'output_format': format, 'mp3_bitrate': desktop ? 320 : 192,
+    if (planner.isNotEmpty) ...{'lm_model': planner, 'use_cot_caption': false},
+    if (d.edit case final e?) ...{
+      'task_type': e['task'],
+      if (e['task'] == 'repaint') ...{'repainting_start': e['start'], 'repainting_end': e['end']} else 'audio_cover_strength': e['strength'] ?? 0.5,
+    },
   };
 }
 
