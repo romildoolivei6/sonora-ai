@@ -52,6 +52,7 @@ void main() {
     }
 
     Future<void> say(String text) async {
+      await tap('mensagem');
       await t.enterText(find.byKey(const Key('mensagem')), text);
       await wait(300);
       await tap('enviar');

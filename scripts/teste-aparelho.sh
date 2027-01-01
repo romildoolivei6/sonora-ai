@@ -84,6 +84,9 @@ adb exec-out screencap -p > build/telas/23-release-pronta.png
 toca "Baixar"; sleep 3; adb pull /sdcard/Download /tmp/b2 > /dev/null 2>&1; n=$(find /tmp/b2 -name 'Conversa antiga*.mp3' | head -1); [ -n "$n" ] && cp "$n" build/telas/musica-release.mp3 && ok "release salva em Downloads" || falha "release salva em Downloads"
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null
 espera "Que música vamos fazer" && ok "reabre direto na conversa" || falha "reabre direto na conversa"
+toca "Descreva ou cole a letra"; adb shell input text "Um%ssamba%ssobre%so%smar"; sleep 1; toca "Enviar"
+espera "Gerar música" 180 && ok "release escreve a letra a partir do que foi digitado" || falha "release escreve a letra a partir do que foi digitado"
+adb exec-out screencap -p > build/telas/24-release-letra.png
 adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $P" -A8 && falha "sem travamentos" || ok "sem travamentos"
 echo "=== ROTEIRO Android API $API"; cat $RES
 ! grep -q FALHA $RES
