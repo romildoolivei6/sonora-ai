@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,8 +29,8 @@ void main() {
   });
   tearDown(() => debugDesktop = null);
 
-  Future<(ProviderContainer, Studio)> start({String music = '', String gpus = '', Map<String, String> settings = const {'ready': '1'}, List<String> models = const ['ace-q4', 'gemma-e2b', 'lm-17b'], int ramMb = 16000}) async {
-    final b = await testBoot(settings: settings, on: device(ramMb: ramMb, libDir: fakeEngines(music: music, gpus: gpus).path)), c = containerFor(b);
+  Future<(ProviderContainer, Studio)> start({String music = '', String gpus = '', String wrong = 'false', Map<String, String> settings = const {'ready': '1'}, List<String> models = const ['ace-q4', 'gemma-e2b', 'lm-17b'], int ramMb = 16000}) async {
+    final b = await testBoot(settings: settings, on: device(ramMb: ramMb, libDir: fakeEngines(music: music, gpus: gpus, wrong: wrong).path)), c = containerFor(b);
     for (final m in models) {
       fakeModel(b, m);
     }
@@ -93,6 +94,32 @@ void main() {
       expect(s.tested.keys, {'CPU', 'Vulkan0'});
       expect(c.read(studioProvider).testing, isNull);
       expect(await s.db.songs(), isEmpty);
+      expect(s.broken, isEmpty);
+    });
+
+    test('som errado no modo rápido mantém o modo seguro', () async {
+      final (c, s) = await start(gpus: rtx, wrong: r'[ -z "$GGML_VK_DISABLE_COOPMAT" ]');
+      await s.refreshGpus();
+      await s.testSpeed();
+      expect(s.tested.keys, contains('Vulkan0'));
+      expect(c.read(settingsProvider)['fast_Vulkan0'], '0');
+    });
+
+    test('placa que cria som errado sai do automático', () async {
+      final (_, s) = await start(gpus: rtx, wrong: 'true');
+      await s.refreshGpus();
+      expect(s.gpu!.id, 'Vulkan0');
+      await s.testSpeed();
+      expect(s.broken, ['Vulkan0']);
+      expect(s.gpu, isNull);
+    });
+
+    test('compara o som de dois arquivos', () {
+      final a = wav((i) => 9000 * sin(i / 9)), b = wav((i) => 9000 * sin(i / 9) + 1500 * sin(i / 3)), c = wav((i) => 9000 * sin(i * i / 7777));
+      expect(similarity(a, a), closeTo(1, 1e-6));
+      expect(similarity(a, b), greaterThan(0.9));
+      expect(similarity(a, c).abs(), lessThan(0.1));
+      expect(similarity(a, wav((_) => 0)), 0);
     });
 
     test('falta de memória de vídeo é explicada', () {

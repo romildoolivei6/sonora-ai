@@ -13,8 +13,9 @@ d = {"synth_model": "acestep-v15-turbo-Q4_K_M.gguf", "lm_model": "acestep-5Hz-lm
 d.update(json.loads(sys.argv[2])); json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False)
 P
 }
-roda() { local n=$1; shift; local ini=$(date +%s); timeout 1500 "$@" > $n.log 2>&1; local c=$?; echo "== $n: código $c em $(( $(date +%s) - ini )) s"; grep -E "ggml_vulkan: [0-9]|load_backend|backend:|Total:|Decode:|FATAL|ERROR|Tile [0-9]+/|codes," $n.log | head -24; [ $c = 0 ] || tail -12 $n.log; }
-pedido gpu.json '{"duration":10,"inference_steps":4}'; roda gpu "$M/musica/ace-synth.exe" --models m --request gpu.json --device Vulkan0 --vae-chunk 384 --vae-overlap 24
+roda() { local n=$1; shift; local ini=$(date +%s); timeout 3000 "$@" > $n.log 2>&1; local c=$?; echo "== $n: código $c em $(( $(date +%s) - ini )) s"; grep -E "ggml_vulkan: [0-9]|load_backend|backend:|Total:|Decode:|FATAL|ERROR|Tile [0-9]+/|codes," $n.log | head -24; [ $c = 0 ] || tail -12 $n.log; }
+pedido gpu.json '{"duration":10,"output_format":"wav16"}'; cp gpu.json curta.json; roda curta "$M/musica/ace-synth.exe" --models m --request curta.json --device CPU --vae-chunk 384 --vae-overlap 24
+roda gpu env GGML_VK_DISABLE_COOPMAT=1 GGML_VK_DISABLE_COOPMAT2=1 "$M/musica/ace-synth.exe" --models m --request gpu.json --device Vulkan0 --vae-chunk 384 --vae-overlap 24
 pedido cpu.json '{}'; roda cpu "$M/musica/ace-synth.exe" --models m --request cpu.json --device CPU --vae-chunk 384 --vae-overlap 24
 pedido plano.json '{}'; roda plano "$M/musica/ace-lm.exe" --models m --request plano.json --device CPU; ls -la plano*; python -c "import json;d=json.load(open('plano0.json',encoding='utf-8'));print({k:(v if len(str(v))<90 else str(len(v))+' caracteres') for k,v in d.items()})"
 pedido refaz.json '{"task_type":"repaint","repainting_start":5,"repainting_end":12}'; roda refaz "$M/musica/ace-synth.exe" --models m --request refaz.json --src-audio cpu0.mp3 --device CPU --vae-chunk 384 --vae-overlap 24
@@ -29,6 +30,8 @@ python - <<'P'
 import glob, subprocess, numpy
 from faster_whisper import WhisperModel
 m = WhisperModel("small", compute_type="int8")
+le = lambda f: numpy.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True).stdout, "float32")
+a, b = le("curta0.wav"), le("gpu0.wav"); n = min(len(a), len(b)); print("PLACA x PROCESSADOR, semelhança do som:", round(float(numpy.corrcoef(a[:n], b[:n])[0, 1]), 3))
 for f in sorted(glob.glob("*.mp3") + glob.glob("*.wav")):
     pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True).stdout
     s, i = m.transcribe(numpy.frombuffer(pcm, "float32")); print("OUVIDO", f, i.language, " / ".join(x.text.strip() for x in s).encode("ascii", "replace").decode())

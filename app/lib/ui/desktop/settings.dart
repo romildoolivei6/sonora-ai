@@ -39,7 +39,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     await Clipboard.setData(ClipboardData(text: [
       'Sonora AI ${b.version}', Platform.operatingSystemVersion, 'Processador: ${d.cpu}, ${d.threads} núcleos em uso, nível ${d.level}', 'Memória: ${d.ramMb} MB',
       'Placas: ${(studio.gpus ?? const <Gpu>[]).map((g) => '${g.id} ${g.name} ${g.vramMb} MB').join('; ')}', 'Em uso: ${d.gpu?.name ?? 'processador'} (${s['processing'] ?? 'auto'})',
-      'Testes: ${s['tested'] ?? 'nenhum'}', 'Modelos: ${[for (final k in ModelKind.values) studio.active(k)?.name ?? '-'].join(', ')}', if (MusicEngine.lastLog.isNotEmpty) '\nÚltimo erro do motor:\n${MusicEngine.lastLog}',
+      'Testes: ${s['tested'] ?? 'nenhum'}; com falha: ${studio.broken.join(', ')}; modo rápido: ${[for (final g in studio.gpus ?? const <Gpu>[]) if (s['fast_${g.id}'] == '1') g.id].join(', ')}', 'Modelos: ${[for (final k in ModelKind.values) studio.active(k)?.name ?? '-'].join(', ')}', if (MusicEngine.lastLog.isNotEmpty) '\nÚltimo erro do motor:\n${MusicEngine.lastLog}',
     ].join('\n')));
     if (mounted) context.toast('Diagnóstico copiado. Ele não inclui letras nem conversas.');
   }
@@ -57,7 +57,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       part('Processamento', [
         RadioGroup<String>(groupValue: mode, onChanged: (v) => w.busy ? context.toast('Espere a criação atual terminar.') : save.set('processing', v!), child: Column(children: [
           option('auto', 'Automático', times.isNotEmpty ? 'Usa o mais rápido no teste: ${d.gpu?.name ?? 'processador'}.' : d.gpu != null ? 'Usando ${d.gpu!.name}.' : 'Usando o processador. Faça o teste para confirmar o mais rápido.'),
-          for (final g in gpus ?? const <Gpu>[]) option(g.id, g.name, '${formatBytes(g.vramMb * 1048576)} de memória${g.integrated ? ', dividida com o computador' : ''}.${measured(g.id)}'),
+          for (final g in gpus ?? const <Gpu>[]) option(g.id, g.name, '${formatBytes(g.vramMb * 1048576)} de memória${g.integrated ? ', dividida com o computador' : ''}.${studio.broken.contains(g.id) ? ' No teste, o som saiu errado ou ela falhou: não recomendo.' : measured(g.id)}'),
           option('cpu', 'Processador', '${d.cpu.isEmpty ? 'Funciona em qualquer computador' : d.cpu}.${measured('CPU')}'),
         ])),
         if (gpus == null) Text('Procurando placas de vídeo...', style: muted) else if (gpus.isEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Nenhuma placa de vídeo compatível com Vulkan foi encontrada. Se este computador tem uma, atualize o driver dela.', style: muted)),
@@ -72,7 +72,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           Row(children: [Expanded(child: LinearProgressIndicator(value: w.progress.fraction == 0 ? null : w.progress.fraction, minHeight: 6, borderRadius: BorderRadius.circular(4))), const SizedBox(width: 12), TextButton(onPressed: studio.cancelGeneration, child: const Text('Parar'))]),
         ] else Row(children: [
           OutlinedButton.icon(key: const Key('testar'), icon: const Icon(Icons.speed), label: const Text('Testar a velocidade'), onPressed: w.busy ? null : () => guard(context, studio.testSpeed)), const SizedBox(width: 14),
-          Expanded(child: Text('Cria 10 segundos de música em cada opção e escolhe a mais rápida.', style: muted)),
+          Expanded(child: Text('Cria 10 segundos de música em cada opção, confere se o som da placa está certo e escolhe a mais rápida.', style: muted)),
         ]),
       ]),
       part('Padrões das músicas', [

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -169,14 +170,21 @@ class Studio extends Notifier<Work> {
       final best = (times.entries.toList()..sort((a, b) => a.value.compareTo(b.value))).first.key;
       return list.where((g) => g.id == best).firstOrNull;
     }
-    return (list.where((g) => !g.integrated && g.vramMb >= 3500).toList()..sort((a, b) => b.vramMb - a.vramMb)).firstOrNull;
+    return (list.where((g) => !g.integrated && !broken.contains(g.id) && g.vramMb >= 3500).toList()..sort((a, b) => b.vramMb - a.vramMb)).firstOrNull;
   }
 
   Future<void> refreshGpus() async {
     final list = await findGpus(_boot.device) ?? gpus ?? const <Gpu>[], found = jsonEncode([for (final g in list) g.toJson()]);
     if (!ref.mounted || found == _setting('gpus')) return;
-    if (_setting('gpus') != null) await ref.read(settingsProvider.notifier).set('tested', '{}'); // mudou a placa: as medidas antigas não valem
-    await ref.read(settingsProvider.notifier).set('gpus', found);
+    final settings = ref.read(settingsProvider.notifier);
+    if (_setting('gpus') != null) {
+      await settings.set('tested', '{}'); // mudou a placa: as medidas antigas não valem
+      await settings.set('broken', '');
+      for (final g in list) {
+        await settings.set('fast_${g.id}', '0');
+      }
+    }
+    await settings.set('gpus', found);
   }
 
   Downloader get downloader => _boot.downloader;
@@ -412,7 +420,7 @@ class Studio extends Notifier<Work> {
       }
       final plan = d.edit == null ? planner : null, format = desktop ? _setting('format') ?? 'mp3' : 'mp3', key = _speedKey(model);
       final request = engineRequest(d, model: model.main.name, seed: seed, steps: model.steps, format: format, planner: plan?.main.name ?? '');
-      final file = await music.generate(device: device, models: downloader.dir, work: paths.fresh('musica'), request: request, heavy: model.heavy, source: source, onProgress: (p) => _set(state.copy(progress: p)));
+      final file = await music.generate(device: device, models: downloader.dir, work: paths.fresh('musica'), request: request, heavy: model.heavy, source: source, fast: _fast(gpu), onProgress: (p) => _set(state.copy(progress: p)));
       final took = (nowMs() - state.startedAt) / 1000, secs = durationOf(d), ext = format == 'mp3' ? 'mp3' : 'wav', cover = '${task.id}.png', audio = '${task.id}.$ext';
       if (desktop || model.quality < 4) await ref.read(settingsProvider.notifier).set(key, (took / _reference(d, model)).toStringAsFixed(3));
       final png = await renderCover(coverSeed(task.id), size: 800);
@@ -452,31 +460,59 @@ class Studio extends Notifier<Work> {
     return id;
   }
 
-  /// Cria 10 segundos de música em cada opção e guarda quanto demorou. O automático passa a usar a mais rápida.
+  /// A placa passou no teste com a aceleração extra ligada.
+  bool _fast(Gpu? g) => g != null && _setting('fast_${g.id}') == '1';
+
+  /// Placas que criaram um som diferente do processador no teste: não são usadas no automático.
+  List<String> get broken => (_setting('broken') ?? '').split(',').where((x) => x.isNotEmpty).toList();
+
+  /// Cria os mesmos 10 segundos de música em cada opção, mede o tempo e confere se o som da placa é o mesmo do processador.
   Future<void> testSpeed() async {
     final model = active(ModelKind.music);
     if (model == null) throw const AiError('Baixe um modelo de música antes de testar a velocidade.');
     if (state.busy || state.composing != null) throw const AiError('Espere a criação atual terminar.');
-    final times = <String, double>{};
+    final times = <String, double>{}, bad = <String>[], settings = ref.read(settingsProvider.notifier);
+    final request = {...engineRequest(const Draft(genre: 'Pop', voice: noVoice), model: model.main.name, seed: 7, steps: model.steps, format: 'wav16'), 'duration': 10};
+    Uint8List? truth;
     _stopAll = false;
+    Future<(double, Uint8List)> run(Gpu? g, String label, {bool fast = false}) async {
+      _set(state.copy(testing: () => label, progress: const Progress(0, 'Preparando'), startedAt: nowMs()));
+      final clock = Stopwatch()..start();
+      final f = await music.generate(device: _boot.device.using(gpu: g, threads: device.threads), models: downloader.dir, work: paths.fresh('teste'), request: request, heavy: model.heavy, fast: fast, onProgress: (p) => _set(state.copy(progress: p)));
+      final time = clock.elapsedMilliseconds / 1000, bytes = await f.readAsBytes();
+      f.deleteSync();
+      return (time, bytes);
+    }
+
     try {
       await lyrics.stop();
-      for (final g in [null, ...?gpus]) {
+      final cpu = await run(null, 'Processador');
+      times['CPU'] = cpu.$1;
+      truth = cpu.$2;
+      for (final g in gpus ?? const <Gpu>[]) {
         if (_stopAll) break;
-        if (g != null && model.gpuMb > g.vramMb) continue;
-        _set(state.copy(testing: () => g?.name ?? 'Processador', progress: const Progress(0, 'Preparando'), startedAt: nowMs()));
-        final request = {...engineRequest(const Draft(genre: 'Pop', voice: noVoice), model: model.main.name, seed: 7, steps: model.steps), 'duration': 10}, clock = Stopwatch()..start();
+        if (model.gpuMb > g.vramMb) continue;
         try {
-          final f = await music.generate(device: _boot.device.using(gpu: g, threads: device.threads), models: downloader.dir, work: paths.fresh('teste'), request: request, heavy: model.heavy, onProgress: (p) => _set(state.copy(progress: p)));
-          times[g?.id ?? 'CPU'] = clock.elapsedMilliseconds / 1000;
-          f.deleteSync();
+          final safe = await run(g, g.name);
+          if (similarity(truth, safe.$2) < 0.3) {
+            bad.add(g.id);
+            continue;
+          }
+          times[g.id] = safe.$1;
+          // Com a aceleração extra: só fica ligada se o som continuar certo e for mais rápida.
+          await settings.set('fast_${g.id}', '0');
+          final quick = await run(g, '${g.name}, modo rápido', fast: true);
+          if (quick.$1 < safe.$1 && similarity(truth, quick.$2) >= 0.3) {
+            times[g.id] = quick.$1;
+            await settings.set('fast_${g.id}', '1');
+          }
         } on AiError {
-          continue; // esta opção não funciona aqui; as outras ainda podem funcionar
+          if (!times.containsKey(g.id)) bad.add(g.id); // não funciona aqui; as outras opções continuam valendo
         }
       }
       if (_stopAll) return;
-      if (times.isEmpty) throw const AiError('O motor de música não funcionou em nenhuma opção. Veja o diagnóstico.');
-      await ref.read(settingsProvider.notifier).set('tested', jsonEncode(times));
+      await settings.set('broken', bad.join(','));
+      await settings.set('tested', jsonEncode(times));
     } on Cancelled {
       return;
     } finally {

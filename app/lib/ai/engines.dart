@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../core/platform.dart';
 import '../services/native.dart';
@@ -72,26 +73,31 @@ class MusicEngine {
   bool get busy => _p != null;
 
   /// [source]: música pronta, quando o pedido é alterar uma.
-  Future<File> generate({required Device device, required Directory models, required Directory work, required Map<String, dynamic> request, double heavy = 1, File? source, required void Function(Progress) onProgress}) async {
+  Future<File> generate({required Device device, required Directory models, required Directory work, required Map<String, dynamic> request, double heavy = 1, File? source, bool fast = false, required void Function(Progress) onProgress}) async {
     _cancelled = false;
     var req = File('${work.path}/musica.json')..writeAsStringSync(jsonEncode(request));
     final planned = request['lm_model'] != null, where = desktop ? ['--device', device.gpu?.id ?? 'CPU'] : const <String>[];
+    final env = {'ACE_THREADS': '${device.threads}', if (device.gpu != null && !fast) ...safeGpu};
     final reader = ProgressReader(request['duration'] as int, steps: request['inference_steps'] as int, heavy: heavy, planned: planned);
     if (planned) {
-      await _run(_exe(device, 'ace', 'musica', 'ace-lm'), ['--models', models.path, '--request', req.path, ...where], device, work, reader, onProgress);
+      await _run(_exe(device, 'ace', 'musica', 'ace-lm'), ['--models', models.path, '--request', req.path, ...where], device, work, env, reader, onProgress);
       req = File('${work.path}/musica0.json');
     }
     // Blocos de 384 gastam pouca memória; com folga na placa de vídeo, blocos maiores são mais rápidos.
     final roomy = (device.gpu?.vramMb ?? 0) >= 7000;
-    await _run(_exe(device, 'ace', 'musica', 'ace-synth'), ['--models', models.path, '--request', req.path, '--vae-chunk', roomy ? '1024' : '384', '--vae-overlap', roomy ? '64' : '24', if (source != null) ...['--src-audio', source.path], ...where], device, work, reader, onProgress);
+    await _run(_exe(device, 'ace', 'musica', 'ace-synth'), ['--models', models.path, '--request', req.path, '--vae-chunk', roomy ? '1024' : '384', '--vae-overlap', roomy ? '64' : '24', if (source != null) ...['--src-audio', source.path], ...where], device, work, env, reader, onProgress);
     final ext = request['output_format'] == 'mp3' ? 'mp3' : 'wav', out = File('${work.path}/musica${planned ? '00' : '0'}.$ext');
     if (out.existsSync() && out.lengthSync() > 1000) return out;
     throw const AiError('O motor terminou sem criar o áudio. Tente de novo.');
   }
 
-  Future<void> _run(String exe, List<String> args, Device device, Directory work, ProgressReader reader, void Function(Progress) onProgress) async {
+  /// Nos testes com Vulkan por software, as matrizes cooperativas entregaram som errado. Ficam desligadas até o teste de
+  /// velocidade provar, comparando com o processador, que elas funcionam na placa da pessoa.
+  static const safeGpu = {'GGML_VK_DISABLE_COOPMAT': '1', 'GGML_VK_DISABLE_COOPMAT2': '1'};
+
+  Future<void> _run(String exe, List<String> args, Device device, Directory work, Map<String, String> env, ProgressReader reader, void Function(Progress) onProgress) async {
     final tail = <String>[];
-    final p = _p = await _open(exe, args, work, {'ACE_THREADS': '${device.threads}'});
+    final p = _p = await _open(exe, args, work, env);
     try {
       unawaited(p.stdout.drain<void>());
       await for (final line in p.stderr.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
@@ -119,6 +125,26 @@ class MusicEngine {
     _cancelled = true;
     _p?.kill(ProcessSignal.sigkill);
   }
+}
+
+/// Quanto dois WAV de 16 bits soam iguais: 1 é idêntico, perto de 0 não tem relação.
+double similarity(Uint8List a, Uint8List b) {
+  Int16List pcm(Uint8List w) {
+    for (var i = 12; i + 8 < w.length; i += 8 + w.buffer.asByteData(w.offsetInBytes).getUint32(i + 4, Endian.little)) {
+      if (String.fromCharCodes(w, i, i + 4) == 'data') return Uint8List.fromList(w.sublist(i + 8, w.length - (w.length - i) % 2)).buffer.asInt16List();
+    }
+    return Int16List(0);
+  }
+
+  final x = pcm(a), y = pcm(b), n = min(x.length, y.length);
+  if (n < 1000) return 0;
+  var xy = 0.0, xx = 0.0, yy = 0.0;
+  for (var i = 0; i < n; i++) {
+    xy += x[i] * y[i];
+    xx += x[i] * x[i];
+    yy += y[i] * y[i];
+  }
+  return xx == 0 || yy == 0 ? 0 : xy / sqrt(xx * yy);
 }
 
 String explainExit(int code, List<String> tail, {bool gpu = false}) {

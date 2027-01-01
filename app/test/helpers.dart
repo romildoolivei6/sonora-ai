@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -63,8 +64,26 @@ void fakeModel(Boot b, String id) {
   }
 }
 
+/// WAV estéreo de 16 bits com a onda pedida.
+Uint8List wav(double Function(int) wave) {
+  final n = 40000, b = ByteData(44 + n * 2);
+  for (final (i, t) in [(0, 'RIFF'), (8, 'WAVE'), (12, 'fmt '), (36, 'data')]) {
+    for (var k = 0; k < 4; k++) {
+      b.setUint8(i + k, t.codeUnitAt(k));
+    }
+  }
+  b
+    ..setUint32(4, 36 + n * 2, Endian.little)
+    ..setUint32(16, 16, Endian.little)
+    ..setUint32(40, n * 2, Endian.little);
+  for (var i = 0; i < n; i++) {
+    b.setInt16(44 + i * 2, wave(i).round(), Endian.little);
+  }
+  return b.buffer.asUint8List();
+}
+
 /// Motores de mentira, com as mesmas mensagens dos verdadeiros.
-Directory fakeEngines({String music = '', String? answer, String gpus = ''}) {
+Directory fakeEngines({String music = '', String? answer, String gpus = '', String wrong = 'false'}) {
   final d = Directory.systemTemp.createTempSync('motores');
   void script(String name, String body) {
     File('${d.path}/$name')
@@ -73,6 +92,8 @@ Directory fakeEngines({String music = '', String? answer, String gpus = ''}) {
     Process.runSync('chmod', ['755', '${d.path}/$name']);
   }
 
+  File('${d.path}/certo.wav').writeAsBytesSync(wav((i) => 9000 * sin(i / 9)));
+  File('${d.path}/errado.wav').writeAsBytesSync(wav((i) => 9000 * sin(i * i / 7777)));
   final synth = '''#!/bin/bash
 echo "[TextEncoder] Load" >&2
 for i in 1 2 3 4 5 6 7 8; do echo "[DiT] Step \$i/8 t=0.5" >&2; sleep 0.03; done
@@ -83,7 +104,9 @@ echo "[VAE] Tile 2/2" >&2
 echo "\$@" > argumentos.txt
 cp "\$4" pedido.json
 grep -q '"output_format":"wav' "\$4" && ext=wav || ext=mp3
-head -c 4000 /dev/zero > "\$(basename "\$4" .json)0.\$ext"
+som=${d.path}/certo.wav
+if [[ "\$*" == *Vulkan* ]] && $wrong; then som=${d.path}/errado.wav; fi
+if [ \$ext = wav ]; then cp \$som "\$(basename "\$4" .json)0.wav"; else head -c 4000 /dev/zero > "\$(basename "\$4" .json)0.mp3"; fi
 ''';
   script('libace_v1.so', synth);
   script('musica/ace-synth', synth);
