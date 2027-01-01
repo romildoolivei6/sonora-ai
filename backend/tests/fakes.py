@@ -81,6 +81,7 @@ async def ace_release(request: Request):
         return bad("formato")
     state["calls"].append(("ace", b))
     state["batch"] = b["batch_size"]
+    state["polls"] = 0
     return wrap({"task_id": "ace-1", "status": "queued", "queue_position": 1})
 
 

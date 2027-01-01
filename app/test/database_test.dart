@@ -49,7 +49,7 @@ void main() {
   });
 
   test('música não é duplicada ao chegar duas vezes', () async {
-    expect(await db.insertSong(song('a')), isTrue);
+    await db.insertSong(song('a'));
     await db.updateSong('a', {'title': 'Meu título'});
     await db.insertSong(song('a'));
     expect((await db.songs()).single.title, 'Meu título');

@@ -200,10 +200,9 @@ class AppDatabase {
     return r.isEmpty ? null : Song.fromRow(r.first);
   }
 
-  Future<bool> insertSong(Song s) async {
-    final n = await db.insert('songs', s.toRow(), conflictAlgorithm: ConflictAlgorithm.ignore);
+  Future<void> insertSong(Song s) async {
+    await db.insert('songs', s.toRow(), conflictAlgorithm: ConflictAlgorithm.ignore);
     _changed();
-    return n != 0;
   }
 
   Future<void> updateSong(String id, Map<String, Object?> fields) async {
@@ -309,8 +308,11 @@ class AppDatabase {
             // Projeto apagado neste aparelho volta com data nova, para não sumir de novo na sincronização.
             if (await t.delete('projects', where: 'id = ? AND deleted_at IS NOT NULL', whereArgs: [r['id']]) > 0) r['updated_at'] = nowMs();
           }
-          final n = await t.insert(table, r, conflictAlgorithm: ConflictAlgorithm.ignore);
-          if (n != 0 && (table == 'projects' || table == 'songs')) added++;
+          // O valor devolvido por um insert ignorado muda entre Android e computador: confere antes.
+          final counts = table == 'projects' || table == 'songs';
+          if (counts && (await t.query(table, columns: ['id'], where: 'id = ?', whereArgs: [r['id']])).isNotEmpty) continue;
+          await t.insert(table, r, conflictAlgorithm: ConflictAlgorithm.ignore);
+          if (counts) added++;
         }
       }
     });
