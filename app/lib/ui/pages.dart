@@ -7,7 +7,6 @@ import '../data/state.dart';
 import '../services/native.dart';
 import '../services/updater.dart';
 import 'models_ui.dart';
-import 'song_card.dart';
 import 'theme.dart';
 import 'widgets.dart';
 

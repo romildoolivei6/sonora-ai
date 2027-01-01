@@ -204,7 +204,7 @@ Map<String, dynamic> engineRequest(Draft d, {required String model, required int
   final g = genreOf(d.genre);
   return {
     'synth_model': model,
-    'caption': [g.tags, if (d.extra.isNotEmpty) d.extra, if (_moods[fold(d.mood)] case final m?) m, voices[d.voice] ?? voices['Masculina']!, if (!d.instrumental) 'Brazilian Portuguese vocals, clear vocals', 'polished production'].join(', '),
+    'caption': [g.tags, if (d.extra.isNotEmpty) d.extra, ?_moods[fold(d.mood)], voices[d.voice] ?? voices['Masculina']!, if (!d.instrumental) 'Brazilian Portuguese vocals, clear vocals', 'polished production'].join(', '),
     'lyrics': d.instrumental ? '[Instrumental]' : parseSections(lyricsThatFit(d)).map((s) => '[${_sectionName(s.name)}]${s.text.isEmpty ? '' : '\n${s.text}'}').join('\n\n'),
     'bpm': d.bpm ?? g.bpm, 'duration': durationOf(d), 'timesignature': '4', 'vocal_language': 'pt', 'inference_steps': 8, 'seed': seed, 'output_format': 'mp3', 'mp3_bitrate': 192,
   };
