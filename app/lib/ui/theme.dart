@@ -33,6 +33,7 @@ ThemeData sonoraTheme(Brightness brightness) {
     inverseSurface: dark ? const Color(0xFFF5F5F7) : const Color(0xFF23212E), onInverseSurface: dark ? const Color(0xFF15131F) : const Color(0xFFF5F5F7),
     inversePrimary: accent, shadow: Colors.black, scrim: Colors.black,
   );
+  final fill = dark ? const Color(0xFF7847EB) : primary; // o violeta da marca não dá contraste com texto branco no tema escuro
   final base = ThemeData(colorScheme: scheme, fontFamily: 'Figtree', scaffoldBackgroundColor: bg, splashFactory: InkSparkle.splashFactory);
   final pill = Color.alphaBlend(primary.withValues(alpha: dark ? 0.3 : 0.16), surface);
   const round = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16)));
@@ -41,10 +42,10 @@ ThemeData sonoraTheme(Brightness brightness) {
     appBarTheme: AppBarTheme(backgroundColor: bg, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: title(19),
         systemOverlayStyle: SystemUiOverlayStyle(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent, systemNavigationBarContrastEnforced: false,
             statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark)),
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 52), shape: round, textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w600))),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: fill, minimumSize: const Size(64, 52), shape: round, textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w600))),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52), shape: round, foregroundColor: text, side: BorderSide(color: line, width: 1.5),
         textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w600))),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48), textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 15, fontWeight: FontWeight.w600))),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: scheme.onPrimaryContainer, minimumSize: const Size(48, 48), textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 15, fontWeight: FontWeight.w600))),
     inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: surface, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), hintStyle: TextStyle(color: muted),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),

@@ -157,7 +157,7 @@ void main() {
     await open(t, b, const Size(412, 915));
     ProviderScope.containerOf(t.element(find.byType(ChatScreen))).read(openProjectProvider.notifier).open(id);
     await settle(t);
-    await t.scrollUntilVisible(find.byKey(const Key('estilo')), -200, scrollable: find.byType(Scrollable).first);
+    await t.scrollUntilVisible(find.byKey(const Key('estilo')), 200, scrollable: find.byType(Scrollable).first);
     await t.ensureVisible(find.byKey(const Key('estilo')));
     await settle(t);
     await t.tap(find.byKey(const Key('estilo')));

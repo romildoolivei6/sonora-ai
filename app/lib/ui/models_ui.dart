@@ -102,7 +102,7 @@ class ModelsScreen extends ConsumerWidget {
           return Panel(key: Key('modelo_${m.id}'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
-              if (using) Text('Em uso', style: TextStyle(color: context.colors.primary, fontWeight: FontWeight.w600)) else if (best) Text('Recomendado', style: TextStyle(color: context.colors.secondary, fontWeight: FontWeight.w600)),
+              if (using) Text('Em uso', style: TextStyle(color: context.colors.onPrimaryContainer, fontWeight: FontWeight.w600)) else if (best) Text('Recomendado', style: TextStyle(color: context.colors.secondary, fontWeight: FontWeight.w600)),
             ]), const SizedBox(height: 4),
             Text(m.about, style: const TextStyle(height: 1.4)), const SizedBox(height: 6),
             Row(children: [Icon(switch (fit) { Fit.good => Icons.check_circle_outline, Fit.tight => Icons.warning_amber_rounded, Fit.no => Icons.block }, size: 18, color: fit == Fit.good ? context.colors.primary : fit == Fit.no ? context.colors.error : context.colors.onSurfaceVariant), const SizedBox(width: 6), Expanded(child: Text(fitText[fit]!, style: muted))]),
