@@ -23,7 +23,7 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq gdb > /dev/null
           id=$(docker create termux/termux-docker:aarch64); mkdir /tmp/raiz; sudo docker export $id | sudo tar x -C /tmp/raiz; ls -la /tmp/raiz /tmp/raiz/system /tmp/raiz/system/bin | head -60
-          for d in system apex linkerconfig vendor; do [ -e /tmp/raiz/$d ] && sudo cp -a /tmp/raiz/$d /; done; sudo chmod -R a+rX /system /apex 2>/dev/null || true; ls -laL /system/bin/linker64
+          sudo cp -a /tmp/raiz/data/data/com.termux/files/usr/opt/aosp /system; sudo chmod -R a+rX /system; ls /system; ls -laL /system/bin/linker64
           cd /tmp/o; chmod 755 server; curl -fsSL -o g.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf
           roda() { echo "=== $*"; timeout 40 ./server -m g.gguf -t 4 -c 3072 -np 1 -b 256 --port 8099 "$@" > l.txt 2>&1 & p=$!; for i in $(seq 35); do curl -fs localhost:8099/health > /dev/null && { echo ABRIU; break; }; kill -0 $p 2>/dev/null || break; sleep 1; done; kill $p 2>/dev/null; wait $p; tail -3 l.txt | cut -c1-200; }
           roda --no-repack || true; roda || true; roda --no-repack --no-warmup || true; roda --no-repack --no-mmap || true; roda --no-repack -t 1 || true
