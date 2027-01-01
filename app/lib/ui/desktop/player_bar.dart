@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/util.dart';
 import '../../data/state.dart';
 import '../song_card.dart';
-import '../theme.dart';
 import '../widgets.dart';
 
 /// Player fixo embaixo da janela. Só aparece depois que algo toca.

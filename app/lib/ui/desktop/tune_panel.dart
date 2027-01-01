@@ -12,7 +12,6 @@ import '../../core/util.dart';
 import '../../data/models.dart';
 import '../../data/state.dart';
 import '../panel_state.dart';
-import '../theme.dart';
 import '../widgets.dart';
 
 const musicKeys = ['C major', 'C minor', 'C# major', 'C# minor', 'D major', 'D minor', 'Eb major', 'Eb minor', 'E major', 'E minor', 'F major', 'F minor', 'F# major', 'F# minor', 'G major', 'G minor', 'Ab major', 'Ab minor', 'A major', 'A minor', 'Bb major', 'Bb minor', 'B major', 'B minor'];
