@@ -143,7 +143,7 @@ final _header = RegExp(r'^\W*((?:introdu[çc][ãa]o|intro|versos?|estrofe|pr[ée
 String cleanLyrics(String text) {
   final out = <String>[];
   for (var line in text.replaceAll('```', '').split('\n')) {
-    line = line.trim().replaceAll(RegExp(r'^[*#_>\s]+|[*_\s]+$'), '');
+    line = line.replaceAll(RegExp(r'[*_#`]+'), '').replaceAll(RegExp(r'^[>\s]+'), '').trim();
     final h = _header.firstMatch(line);
     if (h != null) {
       if (out.isNotEmpty && out.last.isNotEmpty) out.add('');

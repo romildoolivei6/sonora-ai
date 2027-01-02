@@ -321,6 +321,10 @@ void main() {
     expect(File('${d.path}/registro.txt').lengthSync(), lessThan(320 * 1024));
   });
 
+  test('sinais de formatação não vão para a letra cantada', () {
+    expect(cleanLyrics('## Verso 1\n> Só descanso, sem problema, sem *dor\n**Romildo** na __areia__'), '[Verso 1]\nSó descanso, sem problema, sem dor\nRomildo na areia');
+  });
+
   for (final pc in [true, false]) {
     test('salvar todas as músicas de uma vez, ${pc ? 'no computador' : 'no celular'}', () async {
       debugDesktop = pc;
