@@ -77,6 +77,8 @@ void main() {
     test('o motor recebe a placa ou o processador escolhido', () async {
       final (c, s) = await start(gpus: rtx);
       await s.refreshGpus();
+      // Escolhida pela pessoa: no automático, dois motores de mentira igualmente rápidos dão empate.
+      await c.read(settingsProvider.notifier).set('processing', 'Vulkan0');
       final id = await s.db.createProject('x');
       String args() => File('${s.paths.cache}/musica/argumentos.txt').readAsStringSync();
       await s.generate(id, draft);
