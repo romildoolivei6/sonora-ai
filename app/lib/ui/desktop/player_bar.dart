@@ -34,7 +34,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar> {
     final at = _drag ?? (total == 0 ? 0.0 : (pos.inMilliseconds / total).clamp(0.0, 1.0));
     final calm = calmMotion(context, ref), dark = Theme.of(context).brightness == Brightness.dark, tone = ref.watch(toneProvider((s.id, s.cover))).value ?? coverTone(coverSeed(s.id)), base = context.colors.surfaceContainerLow;
     return AnimatedContainer(key: const Key('player'), duration: calm ? Duration.zero : const Duration(milliseconds: 260), height: 84, padding: const EdgeInsets.symmetric(horizontal: 18), decoration: BoxDecoration(border: Border(top: BorderSide(color: context.colors.outlineVariant)),
-        gradient: LinearGradient(colors: [Color.alphaBlend(tone.withValues(alpha: dark ? 0.20 : 0.12), base), base, base], stops: const [0, 0.38, 1])), child: Material(type: MaterialType.transparency, child: Row(children: [
+        gradient: LinearGradient(begin: Alignment.centerLeft, end: const Alignment(-0.24, 0), colors: [Color.alphaBlend(tone.withValues(alpha: dark ? 0.20 : 0.12), base), base])), child: Material(type: MaterialType.transparency, child: Row(children: [
       SizedBox(width: 250, child: Row(children: [
         AlbumCover(s, size: 54, radius: 9, tone: tone, calm: calm), const SizedBox(width: 14),
         Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [

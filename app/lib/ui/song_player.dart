@@ -141,9 +141,11 @@ class _Ambient extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final all = Offset.zero & size;
     canvas.drawRect(all, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: dark ? const [Color(0xFF1C1B23), Color(0xFF15151B)] : const [Color(0xFFFFFFFF), Color(0xFFFBFAFE)]).createShader(all));
+    // Cada degradê tem só duas cores: com paradas no meio, alguns celulares desenham uma linha fina na emenda.
     void light(Offset at, double r, Color c, double alpha) {
-      final box = Rect.fromCircle(center: at, radius: r);
-      canvas.drawRect(all, Paint()..shader = RadialGradient(colors: [c.withValues(alpha: alpha), c.withValues(alpha: alpha * 0.35), c.withValues(alpha: 0)], stops: const [0, 0.5, 1]).createShader(box));
+      for (final (size, part) in [(r, 0.45), (r * 0.58, 0.55)]) {
+        canvas.drawRect(all, Paint()..shader = RadialGradient(colors: [c.withValues(alpha: alpha * part), c.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: at, radius: size)));
+      }
     }
 
     light(cover, wide ? 330 : size.width * 0.85, tone, dark ? 0.34 : 0.20);
@@ -193,10 +195,12 @@ class _Sleeve extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final all = Offset.zero & size, w = size.width;
-    canvas.drawRect(all, Paint()..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0, 0.42, 0.43, 1], colors: [Colors.white.withValues(alpha: 0.13), Colors.white.withValues(alpha: 0.02), Colors.transparent, Colors.black.withValues(alpha: 0.10)]).createShader(all));
+    void fade(Path where, Alignment from, Alignment to, Color a, Color b) => canvas.drawPath(where, Paint()..shader = LinearGradient(begin: from, end: to, colors: [a, b]).createShader(where.getBounds()));
+    fade(Path()..addRect(all), Alignment.topLeft, Alignment.bottomRight, Colors.transparent, Colors.black.withValues(alpha: 0.10));
+    fade(Path()..addPolygon([Offset.zero, Offset(w * 0.86, 0), Offset(0, w * 0.86)], true), Alignment.topLeft, Alignment.center, Colors.white.withValues(alpha: 0.13), Colors.white.withValues(alpha: 0.03));
     if (w > 100) {
-      final fold = Rect.fromLTWH(0, 0, w * 0.055, w);
-      canvas.drawRect(fold, Paint()..shader = LinearGradient(stops: const [0, 0.55, 0.8, 1], colors: [Colors.white.withValues(alpha: 0.10), Colors.black.withValues(alpha: 0.05), Colors.black.withValues(alpha: 0.26), Colors.white.withValues(alpha: 0.10)]).createShader(fold));
+      fade(Path()..addRect(Rect.fromLTWH(0, 0, w * 0.045, w)), Alignment.centerLeft, Alignment.centerRight, Colors.white.withValues(alpha: 0.10), Colors.black.withValues(alpha: 0.24));
+      fade(Path()..addRect(Rect.fromLTWH(w * 0.045, 0, w * 0.012, w)), Alignment.centerLeft, Alignment.centerRight, Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0));
     }
     canvas.drawRRect(RRect.fromRectAndRadius(all.deflate(0.5), Radius.circular(radius - 0.5)), Paint()..style = PaintingStyle.stroke..color = Colors.white.withValues(alpha: 0.16));
   }

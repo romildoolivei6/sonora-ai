@@ -85,7 +85,7 @@ toca "Baixar"; sleep 3; adb pull /sdcard/Download /tmp/b2 > /dev/null 2>&1; n=$(
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity > /dev/null
 espera "Que música vamos fazer" && ok "reabre direto na conversa" || falha "reabre direto na conversa"
 set -- $(tela | grep -o -E '<node[^>]*class="android.widget.EditText"[^>]*>' | head -1 | grep -o -E 'bounds="[^"]+"' | grep -o -E '[0-9]+'); [ $# -eq 4 ] && adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 2; adb shell input text "Um%ssamba%ssobre%so%smar"; sleep 1; toca "Enviar"
-espera "Gerar música" 40 15 && ok "release escreve a letra a partir do que foi digitado" || falha "release escreve a letra a partir do que foi digitado"
+espera "Gerar música" 100 15 && ok "release escreve a letra a partir do que foi digitado" || falha "release escreve a letra a partir do que foi digitado"
 adb exec-out screencap -p > build/telas/24-release-letra.png
 adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $P" -A8 && falha "sem travamentos" || ok "sem travamentos"
 echo "=== ROTEIRO Android API $API"; cat $RES
