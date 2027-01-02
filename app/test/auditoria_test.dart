@@ -321,6 +321,21 @@ void main() {
     expect(File('${d.path}/registro.txt').lengthSync(), lessThan(320 * 1024));
   });
 
+  test('fechado durante a criação, o celular reabre na conversa da música, uma vez só', () async {
+    debugDesktop = false;
+    final db = await memoryDb(), id = await db.createProject('Café');
+    final b = await testBoot(settings: {'ready': '1', 'waiting': id}, db: db), c = containerFor(b);
+    addTearDown(c.dispose);
+    expect(c.read(openProjectProvider), id);
+    c.read(studioProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect((await db.settings())['waiting'], isEmpty);
+    debugDesktop = true;
+    final pc = containerFor(b);
+    addTearDown(pc.dispose);
+    expect(pc.read(openProjectProvider), isNull);
+  });
+
   test('sinais de formatação não vão para a letra cantada', () {
     expect(cleanLyrics('## Verso 1\n> Só descanso, sem problema, sem *dor\n**Romildo** na __areia__'), '[Verso 1]\nSó descanso, sem problema, sem dor\nRomildo na areia');
   });

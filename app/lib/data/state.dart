@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ai/composer.dart';
@@ -117,8 +118,13 @@ final settingsProvider = NotifierProvider<SettingsNotifier, Map<String, String>>
 
 /// Conversa aberta. Nulo: música nova, ainda sem nenhuma mensagem.
 class OpenProject extends Notifier<String?> {
+  /// No celular, se o aplicativo foi fechado enquanto criava uma música, abre a conversa dela: é o que a pessoa vem ver.
   @override
-  String? build() => null;
+  String? build() {
+    final left = desktop ? '' : ref.read(bootProvider).settings['waiting'] ?? '';
+    return left.isEmpty ? null : left;
+  }
+
   void open(String? id) => state = id;
 }
 
@@ -165,11 +171,23 @@ class Studio extends Notifier<Work> {
 
   @override
   Work build() {
+    final life = desktop ? null : AppLifecycleListener(onResume: _seen);
+    if (!desktop && (_boot.settings['waiting'] ?? '').isNotEmpty) Future.microtask(() => ref.mounted ? _wait('') : null);
     ref.onDispose(() {
+      life?.dispose();
       music.cancel();
       lyrics.stop();
     });
     return const Work();
+  }
+
+  /// Conversa cuja música a pessoa ainda não viu pronta.
+  Future<void> _wait(String id) async {
+    if (!desktop && (_setting('waiting') ?? '') != id) await ref.read(settingsProvider.notifier).set('waiting', id);
+  }
+
+  void _seen() {
+    if (ref.mounted && state.generating == null) unawaited(_wait(''));
   }
 
   Boot get _boot => ref.read(bootProvider);
@@ -489,10 +507,13 @@ class Studio extends Notifier<Work> {
       } on AiError {/* sem o teste, a criação abaixo ainda tem o processador como saída */}
       if (_stopAll || !ref.mounted) return;
     }
+    await _wait(id);
     for (var i = 0; i < count && !_stopAll && ref.mounted; i++) {
       await _generateOne(id, d, model, d.fixedSeed == null ? Random().nextInt(1 << 31) : d.fixedSeed! + i, count - i - 1);
     }
-    if (ref.mounted) _set(state.copy(pending: 0));
+    if (!ref.mounted) return;
+    _set(state.copy(pending: 0));
+    if (_stopAll || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) await _wait('');
   }
 
   var _stopAll = false;
