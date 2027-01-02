@@ -321,6 +321,34 @@ void main() {
     expect(File('${d.path}/registro.txt').lengthSync(), lessThan(320 * 1024));
   });
 
+  for (final pc in [true, false]) {
+    test('salvar todas as músicas de uma vez, ${pc ? 'no computador' : 'no celular'}', () async {
+      debugDesktop = pc;
+      downloadsDir = Directory.systemTemp.createTempSync('baixadas').path;
+      final b = await testBoot(), c = containerFor(b), s = c.read(studioProvider.notifier);
+      addTearDown(c.dispose);
+      await expectLater(s.saveAll(), throwsA(isA<AiError>()));
+      for (final id in ['a', 'b', 'c']) {
+        final x = song(id, title: id == 'c' ? 'Outra' : 'Baião da lua');
+        File(b.paths.audio(x.file!))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(id);
+        await b.db.insertSong(x);
+      }
+      final seen = <int>[], where = await s.saveAll(onDone: (n, _) => seen.add(n));
+      expect(seen, [1, 2, 3]);
+      if (pc) {
+        final names = Directory(where).listSync().map((f) => f.uri.pathSegments.last).where((n) => !n.endsWith('.txt')).toList();
+        expect(names, hasLength(3));
+        expect(names.where((n) => n.contains('2')), hasLength(1), reason: 'títulos iguais não se sobrescrevem');
+        expect(await s.saveAll(), isNot(where), reason: 'a cópia anterior fica como estava');
+      } else {
+        final names = [for (final m in nativeCalls.where((m) => m.method == 'saveToDownloads')) (m.arguments as Map)['name'] as String].where((n) => !n.endsWith('.txt'));
+        expect(names.toSet(), hasLength(3));
+      }
+    });
+  }
+
   testWidgets('um problema ao abrir aparece na tela e dá para tentar de novo', (t) async {
     var times = 0;
     final b = (await t.runAsync(testBoot))!;

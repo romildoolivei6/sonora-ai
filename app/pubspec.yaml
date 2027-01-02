@@ -37,7 +37,7 @@ flutter:
   assets:
     - assets/fonts/OFL-Sora.txt
     - assets/fonts/OFL-Figtree.txt
-    - assets/licencas/motores.txt
+    - assets/licencas/
   fonts:
     - family: Sora
       fonts:

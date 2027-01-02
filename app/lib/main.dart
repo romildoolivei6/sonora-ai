@@ -78,6 +78,7 @@ Future<void> main() async {
     for (final f in ['Sora', 'Figtree']) {
       yield LicenseEntryWithLineBreaks(['Fonte $f'], await rootBundle.loadString('assets/fonts/OFL-$f.txt'));
     }
+    if (desktop) yield LicenseEntryWithLineBreaks(['libmpv', 'FFmpeg'], '${await rootBundle.loadString('assets/licencas/libmpv.txt')}\n\n${await rootBundle.loadString('assets/licencas/LGPL-3.txt')}\n\n${await rootBundle.loadString('assets/licencas/GPL-3.txt')}');
     yield LicenseEntryWithLineBreaks(['acestep.cpp', 'llama.cpp', 'ggml'], await rootBundle.loadString('assets/licencas/motores.txt'));
   });
   // A janela aparece já: se algo impedir a abertura, a pessoa vê o motivo em vez de nada.

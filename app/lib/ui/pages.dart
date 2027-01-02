@@ -38,6 +38,7 @@ class SongsScreen extends ConsumerWidget {
     final songs = ref.watch(songsProvider).value ?? const [], studio = ref.read(studioProvider.notifier), current = ref.watch(currentSongProvider).value?.id, playing = ref.watch(playingProvider).value ?? false;
     return SubPage(title: 'Minhas músicas', bottom: const MiniPlayer(), children: [
       if (songs.isEmpty) Padding(padding: const EdgeInsets.only(top: 60), child: Text('As músicas que você criar aparecem aqui.', textAlign: TextAlign.center, style: TextStyle(color: context.colors.onSurfaceVariant, fontSize: 16))),
+      if (songs.length > 1) const Align(alignment: Alignment.centerLeft, child: SaveAllButton()),
       for (final s in songs) ListTile(
         key: Key('item_${s.id}'), contentPadding: EdgeInsets.zero, leading: Stack(alignment: Alignment.center, children: [CoverImage(s, size: 54), if (current == s.id) Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 30)]),
         title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text([if (s.genre.isNotEmpty) s.genre, ?versionName(songs, s), formatDuration(s.durationMs), formatDate(s.createdAt)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -60,6 +61,25 @@ class SongsScreen extends ConsumerWidget {
       ),
     ]);
   }
+}
+
+/// Cópia de todas as músicas de uma vez, com o andamento no próprio botão.
+class SaveAllButton extends ConsumerStatefulWidget {
+  const SaveAllButton({super.key});
+  @override
+  ConsumerState<SaveAllButton> createState() => _SaveAllButtonState();
+}
+
+class _SaveAllButtonState extends ConsumerState<SaveAllButton> {
+  String? _now;
+  @override
+  Widget build(BuildContext context) => TextButton.icon(key: const Key('salvar_todas'), icon: const Icon(Icons.library_music_outlined, size: 20), label: Text(_now ?? 'Salvar todas as músicas'), onPressed: _now != null ? null : () async {
+        setState(() => _now = 'Salvando...');
+        final where = await guard(context, () => ref.read(studioProvider.notifier).saveAll(onDone: (n, all) => mounted ? setState(() => _now = 'Salvando $n de $all') : null));
+        if (!mounted || !context.mounted) return;
+        setState(() => _now = null);
+        if (where != null) context.toast(desktop ? 'Músicas e letras salvas em $where' : 'Músicas e letras salvas em Downloads.');
+      });
 }
 
 class ChatsScreen extends ConsumerWidget {
@@ -126,7 +146,7 @@ class _AboutContentState extends ConsumerState<AboutContent> {
       const SizedBox(height: 14), Text('Ajuda', style: display(context, 17, weight: FontWeight.w600)), const SizedBox(height: 4),
       for (final (q, a) in help) Theme(data: Theme.of(context).copyWith(dividerColor: Colors.transparent), child: ExpansionTile(tilePadding: EdgeInsets.zero, childrenPadding: const EdgeInsets.only(bottom: 12), expandedCrossAxisAlignment: CrossAxisAlignment.start, title: Text(q, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 15.5)), children: [Text(a, style: const TextStyle(height: 1.5))])),
       part('Privacidade', 'Letra e música são criadas no próprio $deviceWord. O aplicativo só usa a internet para baixar os modelos do Hugging Face e, quando você pede, para procurar atualizações no GitHub.'),
-      part('Modelos', 'A música é feita pelo ACE-Step 1.5, com licença MIT. As letras, pelo Gemma 4 ou pelo Qwen 3.5, com licença Apache 2.0. Os motores são o acestep.cpp e o llama.cpp, com licença MIT.'),
+      part('Modelos', 'A música é feita pelo ACE-Step 1.5, com licença MIT. As letras, pelo Gemma 4 ou pelo Qwen 3.5, com licença Apache 2.0. Os motores são o acestep.cpp e o llama.cpp, com licença MIT.${desktop ? ' O som toca pela libmpv, com licença LGPL.' : ''}'),
       part('Direitos', 'Use letras suas ou com autorização. O Sonora não imita a voz de pessoas reais. O resultado pode, por acaso, lembrar músicas existentes: ouça antes de publicar. O aplicativo não cobra nem limita o uso das músicas que você cria. Algumas plataformas pedem para avisar que há inteligência artificial, e a lei pode não garantir direito autoral sobre uma criação feita só por IA.'),
       const SizedBox(height: 20),
       TextButton(onPressed: () => showLicensePage(context: context, applicationName: 'Sonora AI', applicationVersion: v), child: const Text('Licenças')),
@@ -146,5 +166,5 @@ List<(String, String)> get help => [
       ('Quanto espaço ele ocupa?', 'Os modelos de IA ocupam alguns GB e são baixados uma vez só. Dá para apagar o de letras em Modelos de IA e colar letras prontas.'),
       ('A letra foi cantada pela metade', 'A duração escolhida é curta para ela. Mude a duração para Automática ou escolha uma maior e gere de novo.'),
       ('A voz errou ou o som não combinou', 'Cada criação sai diferente: toque em Outra versão. Também ajuda dizer os instrumentos e o clima, como "com sanfona, mais lenta".'),
-      ('Onde ficam as músicas?', desktop ? 'Em Minhas músicas, dentro do aplicativo. Baixar salva uma cópia na pasta escolhida em Configurações.' : 'Em Minhas músicas, dentro do aplicativo. Baixar salva uma cópia em Downloads. Ao desinstalar, o Android apaga as que não foram baixadas.'),
+      ('Onde ficam as músicas?', desktop ? 'Em Minhas músicas, dentro do aplicativo. Baixar salva uma cópia na pasta escolhida em Configurações.' : 'Em Minhas músicas, dentro do aplicativo. Baixar salva uma cópia em Downloads. Ao desinstalar, o Android apaga as que não foram baixadas: antes de trocar de celular, use Salvar todas as músicas.'),
     ];

@@ -9,7 +9,7 @@ O código do Sonora AI ainda não tem licença de uso definida. Enquanto o dono 
 | Gemma 4 E2B (letras) | Apache 2.0 |
 | Qwen 3.5 2B (letras) | Apache 2.0 |
 | acestep.cpp, llama.cpp e ggml | MIT |
-| libmpv, que toca o áudio no Windows | LGPL 2.1 ou mais nova |
+| libmpv, que toca o áudio no Windows | LGPL 2.1 ou mais nova, com partes na 3 |
 | Mesa e Vulkan SDK | usados só nos testes, não vão no aplicativo |
 | Flutter e pacotes do aplicativo | BSD, MIT e Apache 2.0 |
 | Fontes Sora e Figtree | SIL Open Font License 1.1 |

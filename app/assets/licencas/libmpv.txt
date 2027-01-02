@@ -1,0 +1,4 @@
+mpv e libmpv
+No Windows, o player usa a biblioteca libmpv (https://mpv.io), que traz o FFmpeg (https://ffmpeg.org), sob a GNU Lesser General Public License, versão 2.1 ou mais nova, com partes sob a versão 3. Ela é o arquivo libmpv-2.dll, ao lado do aplicativo, sem nenhuma mudança, e você pode trocá-la por outra versão compatível. O código da libmpv e do FFmpeg é dos autores deles, e não do Sonora.
+Código-fonte: https://github.com/mpv-player/mpv e https://github.com/FFmpeg/FFmpeg. Receita da compilação: https://github.com/media-kit/libmpv-win32-audio-build.
+Os textos das licenças vêm a seguir.

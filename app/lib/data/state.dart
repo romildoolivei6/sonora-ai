@@ -722,6 +722,35 @@ class Studio extends Notifier<Work> {
     return name;
   }
 
+  /// Cópia de segurança: todas as músicas e um arquivo com as letras. No computador, em uma pasta nova; no celular, em Downloads.
+  /// Devolve onde ficou. [onDone] informa quantas já foram.
+  Future<String> saveAll({void Function(int done, int total)? onDone}) async {
+    final songs = (await db.songs()).where((s) => s.file != null && File(paths.audio(s.file!)).existsSync()).toList();
+    if (songs.isEmpty) throw const AiError('Ainda não há músicas para salvar.');
+    final day = DateTime.now(), stamp = '${'${day.day}'.padLeft(2, '0')}-${'${day.month}'.padLeft(2, '0')}-${day.year}', used = <String, int>{};
+    var folder = '';
+    if (desktop) {
+      final base = '${await saveFolder}${Platform.pathSeparator}Sonora $stamp';
+      folder = base;
+      for (var n = 2; Directory(folder).existsSync(); n++) {
+        folder = '$base ($n)';
+      }
+      await Directory(folder).create(recursive: true);
+    }
+    for (final (i, s) in songs.indexed) {
+      // Duas versões com o mesmo título não podem disputar o mesmo nome.
+      final n = used[s.title] = (used[s.title] ?? 0) + 1, name = safeFileName(n == 1 ? s.title : '${s.title} $n', _ext(s));
+      desktop ? await Native.copyTo(paths.audio(s.file!), folder, name) : await Native.saveToDownloads(paths.audio(s.file!), name, name.endsWith('wav') ? 'audio/wav' : 'audio/mpeg');
+      onDone?.call(i + 1, songs.length);
+    }
+    final words = [for (final s in songs) if (s.lyrics.isNotEmpty) '${s.title}\n\n${s.lyrics}'].join('\n\n----------\n\n');
+    if (words.isNotEmpty) {
+      final name = 'Sonora letras $stamp.txt', file = File('${paths.fresh('exportar').path}${Platform.pathSeparator}$name')..writeAsStringSync(words);
+      desktop ? await Native.copyTo(file.path, folder, name) : await Native.saveToDownloads(file.path, name, 'text/plain');
+    }
+    return desktop ? folder : 'Downloads';
+  }
+
   /// Pergunta onde salvar. Nulo se a pessoa desistir.
   Future<String?> saveAs(Song s) async {
     final to = await Native.pickSave(safeFileName(s.title, _ext(s)), _ext(s));

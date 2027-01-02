@@ -96,6 +96,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               }, child: const Text('Mudar')),
               TextButton(onPressed: () async => guard(context, () async => Native.openFolder(await studio.saveFolder)), child: const Text('Abrir')),
             ])),
+        const SaveAllButton(),
         Divider(color: context.colors.outlineVariant),
         folder('Modelos de IA', studio.downloader.dir.path, [TextButton(onPressed: _moving != null ? null : () => _moveModels(studio), child: const Text('Mudar')), TextButton(onPressed: () => Native.openFolder(studio.downloader.dir.path), child: const Text('Abrir'))]),
         Text(_moving ?? 'Os modelos ocupam vários GB. Ao mudar de pasta, os arquivos vão junto.', style: muted),

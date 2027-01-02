@@ -251,8 +251,9 @@ void NativeChannel::Handle(const flutter::MethodCall<EncodableValue>& call, std:
     if (code <= 32) return result->Error("falha", "O instalador não abriu");
     result->Success();
   } else if (method == "guard") {
-    if (HANDLE child = ::OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(Number(args, "pid")))) {
+    if (HANDLE child = ::OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SET_INFORMATION, FALSE, static_cast<DWORD>(Number(args, "pid")))) {
       ::AssignProcessToJobObject(job_, child);
+      ::SetPriorityClass(child, BELOW_NORMAL_PRIORITY_CLASS);  // o resto do computador continua respondendo
       ::CloseHandle(child);
     }
     result->Success();
