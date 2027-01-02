@@ -507,7 +507,7 @@ class Studio extends Notifier<Work> {
       } on AiError {/* sem o teste, a criação abaixo ainda tem o processador como saída */}
       if (_stopAll || !ref.mounted) return;
     }
-    await _wait(id);
+    unawaited(_wait(id)); // sem esperar: nada pode entrar entre a conferência e o começo
     for (var i = 0; i < count && !_stopAll && ref.mounted; i++) {
       await _generateOne(id, d, model, d.fixedSeed == null ? Random().nextInt(1 << 31) : d.fixedSeed! + i, count - i - 1);
     }
