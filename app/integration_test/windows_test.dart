@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sonora_ai/ai/models.dart';
 import 'package:sonora_ai/data/models.dart';
 import 'package:sonora_ai/data/state.dart';
+import 'package:sonora_ai/services/wave.dart';
 import 'package:sonora_ai/main.dart' as app;
 import 'package:sonora_ai/services/native.dart';
 import 'package:sonora_ai/ui/panel_state.dart';
@@ -113,6 +114,11 @@ void main() {
     final first = await music('prévia de 20 s no processador', () => key('gerar'));
     await until(() => find.byKey(Key('musica_${first.id}')).evaluate().isNotEmpty, 'cartão');
     await shot('07-pronta');
+
+    // A onda vem do áudio desta música, decodificado pelo Windows
+    final wave = await ref.read(waveProvider(first.file!).future);
+    expect(wave, hasLength(wavePoints));
+    say('onda ${wave!.map((v) => (v * 255).round()).join(',')}');
 
     // Tocar, salvar sem sobrescrever e mostrar na pasta
     await key('tocar');

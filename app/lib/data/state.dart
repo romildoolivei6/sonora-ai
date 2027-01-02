@@ -39,7 +39,7 @@ class Paths {
 }
 
 class Boot {
-  const Boot({required this.db, required this.paths, required this.player, required this.settings, required this.device, required this.downloader, this.version = '2.1.0'});
+  const Boot({required this.db, required this.paths, required this.player, required this.settings, required this.device, required this.downloader, this.version = '2.2.0'});
   final AppDatabase db;
   final Paths paths;
   final SonoraPlayer player;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0
+
+- Player redesenhado no celular e no computador: capa com acabamento de encarte, luz na cor da capa, botão de ouvir fora da imagem e ações com ícone e nome
+- A barra de andamento mostra a onda sonora da própria música, lida do arquivo de áudio
+- Em telas baixas ou com letra grande, a capa encolhe e o player cabe inteiro
+- Os movimentos respeitam a opção de reduzir animações do aparelho
+
 ## 2.1.0
 
 - Versão para Windows 10 e 11, com instalador e versão portátil

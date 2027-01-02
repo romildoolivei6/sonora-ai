@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sonora_ai/data/state.dart';
+import 'package:sonora_ai/services/wave.dart';
 import 'package:sonora_ai/main.dart' as app;
 import 'package:sonora_ai/services/native.dart';
 
@@ -122,6 +123,11 @@ void main() {
     debugPrint('SONORA_DADO velocidade ${ref.read(settingsProvider)['speed']}');
     await until(() => find.byKey(Key('musica_${song.id}')).evaluate().isNotEmpty, 'cartão da música');
     await shot('08-pronta');
+
+    // A onda vem do áudio desta música, decodificado pelo sistema
+    final wave = await ref.read(waveProvider(song.file!).future);
+    expect(wave, hasLength(wavePoints));
+    debugPrint('SONORA_DADO onda ${wave!.map((v) => (v * 255).round()).join(',')}');
 
     // Ouvir, baixar e compartilhar pelo cartão
     await tap('tocar');

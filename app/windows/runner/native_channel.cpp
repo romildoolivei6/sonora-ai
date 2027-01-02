@@ -2,11 +2,16 @@
 
 #include <flutter/standard_method_codec.h>
 #include <knownfolders.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "resource.h"
@@ -113,7 +118,71 @@ std::string Pick(HWND owner, bool folder, const std::wstring& title, const std::
   return chosen;
 }
 
+// Energia média de cada 1024 amostras do MP3, para desenhar a onda da música.
+// As bibliotecas são abertas aqui porque o Windows N não as tem; nele a lista volta vazia.
+std::vector<double> ReadLevels(const std::wstring& path) {
+  std::vector<double> out;
+  const HMODULE plat = ::LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  const HMODULE reading = ::LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!plat || !reading) return out;
+  const auto startup = reinterpret_cast<decltype(&::MFStartup)>(::GetProcAddress(plat, "MFStartup"));
+  const auto shutdown = reinterpret_cast<decltype(&::MFShutdown)>(::GetProcAddress(plat, "MFShutdown"));
+  const auto new_type = reinterpret_cast<decltype(&::MFCreateMediaType)>(::GetProcAddress(plat, "MFCreateMediaType"));
+  const auto open = reinterpret_cast<decltype(&::MFCreateSourceReaderFromURL)>(::GetProcAddress(reading, "MFCreateSourceReaderFromURL"));
+  if (!startup || !shutdown || !new_type || !open || FAILED(startup(MF_VERSION, MFSTARTUP_LITE))) return out;
+  {
+    const DWORD stream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+    ComPtr<IMFSourceReader> reader;
+    ComPtr<IMFMediaType> type, now;
+    UINT32 channels = 0, bits = 0;
+    if (SUCCEEDED(open(path.c_str(), nullptr, &reader)) && SUCCEEDED(new_type(&type)) && SUCCEEDED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)) &&
+        SUCCEEDED(type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM)) && SUCCEEDED(reader->SetCurrentMediaType(stream, nullptr, type.Get())) &&
+        SUCCEEDED(reader->GetCurrentMediaType(stream, &now)) && SUCCEEDED(now->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels)) &&
+        SUCCEEDED(now->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &bits)) && bits == 16 && channels > 0) {
+      double sum = 0;
+      UINT32 n = 0;
+      for (;;) {
+        DWORD flags = 0;
+        ComPtr<IMFSample> sample;
+        if (FAILED(reader->ReadSample(stream, 0, nullptr, &flags, nullptr, &sample)) || (flags & MF_SOURCE_READERF_ERROR)) {
+          out.clear();
+          break;
+        }
+        ComPtr<IMFMediaBuffer> buffer;
+        BYTE* data = nullptr;
+        DWORD size = 0;
+        if (sample && SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && SUCCEEDED(buffer->Lock(&data, nullptr, &size))) {
+          const auto* pcm = reinterpret_cast<const INT16*>(data);
+          for (DWORD i = 0; i < size / 2; i++) {
+            const double v = pcm[i] / 32768.0;
+            sum += v * v;
+            if (++n == 1024 * channels) {
+              out.push_back(sum / n);
+              sum = 0;
+              n = 0;
+            }
+          }
+          buffer->Unlock();
+        }
+        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+      }
+    }
+  }
+  shutdown();
+  return out;
+}
+
+struct LevelsWork {
+  std::unique_ptr<flutter::MethodResult<EncodableValue>> result;
+  std::vector<double> levels;
+};
+
 }  // namespace
+
+void NativeChannel::Answer(LPARAM work, bool alive) {
+  const std::unique_ptr<LevelsWork> done(reinterpret_cast<LevelsWork*>(work));
+  if (alive) done->result->Success(done->levels.empty() ? EncodableValue() : EncodableValue(std::move(done->levels)));
+}
 
 NativeChannel::NativeChannel(flutter::BinaryMessenger* messenger, HWND window) : window_(window) {
   // Os motores rodam como processos separados e terminam junto com o aplicativo, mesmo se ele travar.
@@ -149,6 +218,19 @@ void NativeChannel::Handle(const flutter::MethodCall<EncodableValue>& call, std:
     result->Success(EncodableValue(Pick(window_, true, Text(args, "title"), L"", L"")));
   } else if (method == "pickSave") {
     result->Success(EncodableValue(Pick(window_, false, L"", Text(args, "name"), Text(args, "ext"))));
+  } else if (method == "levels") {
+    auto* work = new LevelsWork{std::move(result), {}};
+    std::thread([work, path = Text(args, "path"), window = window_]() {
+      ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+      const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      work->levels = ReadLevels(path);
+      if (SUCCEEDED(com)) ::CoUninitialize();
+      if (!::PostMessageW(window, kAnswer, 0, reinterpret_cast<LPARAM>(work))) work->result.release();  // a janela já fechou
+    }).detach();
+  } else if (method == "calm") {
+    BOOL moving = TRUE;
+    ::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moving, 0);
+    result->Success(EncodableValue(moving == FALSE));
   } else if (method == "reveal") {
     const std::wstring path = Text(args, "path");
     if (PIDLIST_ABSOLUTE item = ::ILCreateFromPathW(path.c_str())) {

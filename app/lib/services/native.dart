@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
@@ -8,7 +9,12 @@ class Native {
 
   static Future<Map<String, dynamic>> device({String path = ''}) async => (await _ch.invokeMapMethod<String, dynamic>('device', {'path': path}))!;
 
+  /// Energia média de cada 1024 amostras do áudio, para desenhar a onda da música. Nulo se não der para ler.
+  static Future<List<double>?> levels(String path) => _ch.invokeMethod<Float64List>('levels', {'path': path});
+
   // --- só no Windows ---
+  /// A pessoa desligou as animações do Windows.
+  static Future<bool> calm() async => await _ch.invokeMethod<bool>('calm') ?? false;
   static Future<String> downloads() async => await _ch.invokeMethod<String>('downloads') ?? '';
   static Future<String?> pickFolder(String title) async => _filled(await _ch.invokeMethod<String>('pickFolder', {'title': title}));
   static Future<String?> pickSave(String name, String ext) async => _filled(await _ch.invokeMethod<String>('pickSave', {'name': name, 'ext': ext}));

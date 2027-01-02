@@ -16,6 +16,10 @@ class NativeChannel {
   ~NativeChannel();
 
   void ClearNotice();
+
+  // Trabalho feito em outra linha de execução: a resposta volta à janela por esta mensagem.
+  static constexpr UINT kAnswer = WM_APP + 41;
+  static void Answer(LPARAM work, bool alive);
   static void SavePlacement(HWND window);
   static void RestorePlacement(HWND window);
 

@@ -6,11 +6,16 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
@@ -21,11 +26,13 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 /** Funções do Android usadas pelo aplicativo. O lado Dart está em lib/services/native.dart. */
 class MainActivity : AudioServiceActivity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val reader = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var asking: MethodChannel.Result? = null
 
@@ -51,6 +58,10 @@ class MainActivity : AudioServiceActivity() {
                 } catch (e: Exception) {
                     main.post { result.error("falha", e.message, null) }
                 }
+            }
+            "levels" -> reader.execute {
+                val found = try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); levels(arg("path")) } catch (_: Exception) { null }
+                main.post { result.success(found) }
             }
             "share" -> {
                 val uri = uriOf(File(arg("path")))
@@ -108,6 +119,61 @@ class MainActivity : AudioServiceActivity() {
         if (requestCode != 4102) return super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         asking?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
         asking = null
+    }
+
+    /** Decodifica o áudio e devolve a energia média de cada 1024 amostras, para desenhar a onda. */
+    private fun levels(path: String): DoubleArray? {
+        val source = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            source.setDataSource(path)
+            val track = (0 until source.trackCount).firstOrNull { source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") } ?: return null
+            source.selectTrack(track)
+            val format = source.getTrackFormat(track)
+            codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).apply { configure(format, null, null, 0); start() }
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var out = DoubleArray(16384)
+            var size = 0; var sum = 0.0; var n = 0
+            var samples = ShortArray(0)
+            val info = MediaCodec.BufferInfo()
+            var fed = false
+            while (true) {
+                if (!fed) {
+                    val i = codec.dequeueInputBuffer(5000)
+                    if (i >= 0) {
+                        val got = source.readSampleData(codec.getInputBuffer(i)!!, 0)
+                        fed = got < 0
+                        codec.queueInputBuffer(i, 0, maxOf(got, 0), maxOf(source.sampleTime, 0), if (fed) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                        if (!fed) source.advance()
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 5000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val now = codec.outputFormat
+                    channels = now.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    if (now.containsKey(MediaFormat.KEY_PCM_ENCODING) && now.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) return null
+                }
+                if (o < 0) continue
+                val pcm = codec.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                val count = info.size / 2
+                if (samples.size < count) samples = ShortArray(count)
+                pcm.get(samples, 0, count)
+                codec.releaseOutputBuffer(o, false)
+                for (k in 0 until count) {
+                    val v = samples[k] / 32768.0
+                    sum += v * v
+                    if (++n == 1024 * channels) {
+                        if (size == out.size) out = out.copyOf(size * 2)
+                        out[size++] = sum / n
+                        sum = 0.0; n = 0
+                    }
+                }
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return out.copyOf(size)
+            }
+        } finally {
+            codec?.release()
+            source.release()
+        }
     }
 
     private fun uriOf(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)

@@ -71,6 +71,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       info->ptMinTrackSize.y = ::MulDiv(640, dpi, 96);
       return 0;
     }
+    case NativeChannel::kAnswer:
+      NativeChannel::Answer(lparam, native_ != nullptr);
+      return 0;
     case WM_CLOSE:
       NativeChannel::SavePlacement(hwnd);
       break;

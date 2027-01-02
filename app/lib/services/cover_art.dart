@@ -12,6 +12,9 @@ const _palettes = [
 
 int coverSeed(String text) => text.codeUnits.fold(7, (h, c) => (h * 31 + c) & 0x7fffffff);
 
+/// Cor principal da capa que [CoverPainter] desenha para esta semente.
+Color coverTone(int seed) => _palettes[Random(seed).nextInt(_palettes.length)][1];
+
 /// Capa desenhada pelo aplicativo: ondas sonoras com forma e cores definidas pelo identificador da música.
 class CoverPainter extends CustomPainter {
   CoverPainter(this.seed);
