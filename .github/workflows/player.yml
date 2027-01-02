@@ -1,0 +1,40 @@
+name: Sonora AI Player
+on: { push: { branches: [player] } }
+permissions: { contents: write }
+concurrency: { group: player, cancel-in-progress: true }
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: TELAS=$PWD/build/telas flutter test --reporter expanded
+        if: always()
+      - name: Guardar as telas em um ramo
+        if: always()
+        run: |
+          mkdir -p build/telas; cp pubspec.lock build/telas/; cd build/telas && git init -q -b player-telas && git add -A
+          git -c user.name="Sonora AI" -c user.email=sonora@users.noreply.github.com commit -qm "Telas de $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" player-telas
+  modelos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'P'
+          import json, re, urllib.request
+          s = open("app/lib/ai/models.dart").read()
+          ace = re.search(r"const _ace = '([^']+)'", s).group(1)
+          files = [(n, ace if r == "_ace" else r.strip("'"), int(z), h) for n, r, z, h in re.findall(r"ModelFile\('([^']+)', ('[^']+'|_ace), (\d+), '([0-9a-f]{64})'\)", s)]
+          get = lambda u: json.load(urllib.request.urlopen(u, timeout=60))
+          for repo in sorted({f[1] for f in files}):
+              i = get(f"https://huggingface.co/api/models/{repo}"); t = {x["path"]: x for x in get(f"https://huggingface.co/api/models/{repo}/tree/{i['sha']}")}
+              print("REPO", repo, i["sha"], i.get("lastModified"), i.get("cardData", {}).get("license") if i.get("cardData") else None)
+              for n, r, z, h in files:
+                  if r == repo: x = t.get(n); print("  ", "OK " if x and x["size"] == z and x["lfs"]["oid"] == h else "DIFERENTE", n)
+          P
