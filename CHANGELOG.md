@@ -12,6 +12,7 @@
 - A letra editada é salva ao voltar, com a opção de desfazer
 - A placa de vídeo é conferida antes do primeiro uso; se falhar, a música sai pelo processador
 - O aplicativo abre mesmo com o disco dos modelos desligado e explica qualquer problema na abertura
+- No celular, se a música terminar com o aplicativo fechado, ele reabre na conversa dela
 - Salvar todas as músicas e letras de uma vez, para trocar de aparelho sem perder nada
 - Novos estilos: Metal, Blues, Reggaeton e Arrocha. Ajuda e diagnóstico em Sobre
 
