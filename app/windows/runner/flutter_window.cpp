@@ -75,6 +75,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       NativeChannel::Answer(lparam, native_ != nullptr);
       return 0;
     case WM_CLOSE:
+      if (native_ && !native_->MayClose()) return 0;
       NativeChannel::SavePlacement(hwnd);
       break;
     case WM_ACTIVATE:

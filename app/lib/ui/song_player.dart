@@ -30,7 +30,11 @@ class PlayerAction {
 
 /// O player da música pronta: capa à esquerda quando há largura, tudo centralizado quando não há.
 class SongPlayer extends ConsumerStatefulWidget {
-  const SongPlayer(this.s, {super.key, required this.playing, required this.onPlay, required this.actions});
+  const SongPlayer(this.s, {super.key, required this.playing, required this.onPlay, required this.actions, this.version, this.onSeek});
+
+  /// "Versão 2", quando há mais de uma.
+  final String? version;
+  final ValueChanged<double>? onSeek;
   final Song s;
   final bool playing;
   final VoidCallback onPlay;
@@ -79,7 +83,7 @@ class _SongPlayerState extends ConsumerState<SongPlayer> {
           Row(children: [
             PlayButton(key: const Key('tocar'), playing: widget.playing, size: low ? 48 : 56, calm: calm, onPressed: widget.onPlay), const SizedBox(width: 16),
             Expanded(child: Column(children: [
-              SongProgress(widget.s, height: low ? 32 : 44, calm: calm), SizedBox(height: low ? 0 : 2),
+              SongProgress(widget.s, onSeek: widget.onSeek, height: low ? 32 : 44, calm: calm), SizedBox(height: low ? 0 : 2),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [_Elapsed(widget.s), _Time(widget.s.durationMs)]),
             ])),
           ]),
@@ -103,7 +107,7 @@ class _SongPlayerState extends ConsumerState<SongPlayer> {
         AlbumCover(widget.s, size: cover, tone: tone, calm: calm), const SizedBox(height: 18),
         _Status(playing: widget.playing, calm: calm), const SizedBox(height: 8), ..._info(context, TextAlign.center, 20, 3),
       ],
-      const SizedBox(height: 14), SongProgress(widget.s, height: 52, calm: calm), const SizedBox(height: 6),
+      const SizedBox(height: 14), SongProgress(widget.s, onSeek: widget.onSeek, height: 52, calm: calm), const SizedBox(height: 6),
       Row(children: [
         Expanded(child: Align(alignment: Alignment.topLeft, child: _Elapsed(widget.s))),
         PlayButton(key: const Key('tocar'), playing: widget.playing, size: low ? 60 : 68, calm: calm, onPressed: widget.onPlay),
@@ -118,7 +122,7 @@ class _SongPlayerState extends ConsumerState<SongPlayer> {
 
   List<Widget> _info(BuildContext context, TextAlign align, double size, int lines) {
     final s = widget.s, p = s.params;
-    final about = [s.genre, p.mood, if (p.voice.isNotEmpty) p.instrumental ? 'Instrumental' : p.voice == 'Dueto' ? 'Dueto' : 'Voz\u00a0${p.voice.toLowerCase()}'].where((x) => x.isNotEmpty).join('  ·  ');
+    final about = [?widget.version, s.genre, p.mood, if (p.voice.isNotEmpty) p.instrumental ? 'Instrumental' : p.voice == 'Dueto' ? 'Dueto' : 'Voz\u00a0${p.voice.toLowerCase()}'].where((x) => x.isNotEmpty).join('  ·  ');
     return [
       Text(s.title, textAlign: align, maxLines: lines, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Sora', fontSize: size, fontWeight: FontWeight.w700, height: 1.22, letterSpacing: -0.3, color: context.colors.onSurface)),
       if (about.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(about, textAlign: align, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.35, color: context.colors.onSurfaceVariant))),
@@ -214,11 +218,11 @@ class _Status extends StatelessWidget {
   const _Status({required this.playing, required this.calm});
   final bool playing, calm;
   @override
-  Widget build(BuildContext context) => AnimatedSwitcher(duration: calm ? Duration.zero : _smooth, child: Row(key: ValueKey(playing), mainAxisSize: MainAxisSize.min, children: [
+  Widget build(BuildContext context) => Semantics(liveRegion: true, child: AnimatedSwitcher(duration: calm ? Duration.zero : _smooth, child: Row(key: ValueKey(playing), mainAxisSize: MainAxisSize.min, children: [
         if (playing) PlayingBars(size: 15, moving: !calm, color: context.colors.onPrimaryContainer) else Icon(Icons.check_circle_rounded, size: 15, color: context.colors.secondary),
         const SizedBox(width: 6),
         Flexible(child: Text(playing ? 'Tocando' : 'Música pronta', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: playing ? context.colors.onPrimaryContainer : context.colors.onSurfaceVariant))),
-      ]));
+      ])));
 }
 
 /// Sinal de que a música está tocando. Não representa o áudio: a onda faz isso.
@@ -304,9 +308,10 @@ class _PlayButtonState extends State<PlayButton> {
   }
 }
 
-/// Andamento da música sobre a onda do próprio áudio. Como antes, só dá para mudar o ponto da música que está no player.
+/// Andamento da música sobre a onda do próprio áudio. Em uma música parada, tocar na onda começa daquele ponto.
 class SongProgress extends ConsumerWidget {
-  const SongProgress(this.s, {super.key, required this.height, required this.calm});
+  const SongProgress(this.s, {super.key, required this.height, required this.calm, this.onSeek});
+  final ValueChanged<double>? onSeek;
   final Song s;
   final double height;
   final bool calm;
@@ -314,13 +319,16 @@ class SongProgress extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mine = ref.watch(currentSongProvider).value?.id == s.id, pos = mine ? ref.watch(positionProvider).value ?? Duration.zero : Duration.zero;
     return WaveSlider(file: s.file, height: height, calm: calm, totalMs: s.durationMs, value: s.durationMs == 0 ? 0 : (pos.inMilliseconds / s.durationMs).clamp(0, 1),
-        onChanged: mine ? (v) => ref.read(playerProvider).seek(Duration(milliseconds: (v * s.durationMs).round())) : null);
+        onChanged: mine ? (v) => ref.read(playerProvider).seek(Duration(milliseconds: (v * s.durationMs).round())) : onSeek == null ? null : (_) {}, onChangeEnd: mine ? null : onSeek, needle: mine);
   }
 }
 
 class WaveSlider extends ConsumerWidget {
-  const WaveSlider({super.key, required this.file, required this.height, required this.value, required this.totalMs, required this.calm, this.onChanged, this.onChangeEnd});
+  const WaveSlider({super.key, required this.file, required this.height, required this.value, required this.totalMs, required this.calm, this.onChanged, this.onChangeEnd, this.needle = true});
   final String? file;
+
+  /// Mostra o ponto atual.
+  final bool needle;
   final double height, value;
   final int totalMs;
   final bool calm;
@@ -331,8 +339,8 @@ class WaveSlider extends ConsumerWidget {
     final wave = file == null ? null : ref.watch(waveProvider(file!)).value, c = context.colors, dark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(height: height, child: TweenAnimationBuilder<double>(tween: Tween(end: wave == null ? 0 : 1), duration: calm ? Duration.zero : const Duration(milliseconds: 300), curve: Curves.easeOutCubic, builder: (context, grown, _) => SliderTheme(
       data: Theme.of(context).sliderTheme.copyWith(
-        trackHeight: height, overlayColor: c.primary.withValues(alpha: 0.14), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14), thumbShape: _Needle(wave == null ? 12 : height * 0.92, wave == null ? 12 : 3, dark ? Colors.white : const Color(0xFF3B1E86)),
-        trackShape: _WaveTrack(wave, grown, rest: c.onSurface.withValues(alpha: dark ? 0.24 : 0.22), from: dark ? const Color(0xFF8B5CF6) : const Color(0xFF6D3FD8), to: dark ? const Color(0xFFC4A8FF) : const Color(0xFF9A5BEA)),
+        trackHeight: height, overlayColor: c.primary.withValues(alpha: 0.14), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14), thumbShape: _Needle(wave == null ? 12 : height * 0.92, wave == null ? 12 : 3, !needle ? Colors.transparent : dark ? Colors.white : const Color(0xFF3B1E86)),
+        trackShape: _WaveTrack(wave, grown, rest: c.onSurface.withValues(alpha: dark ? 0.35 : 0.42), from: dark ? const Color(0xFFC9B2FF) : const Color(0xFF4A1FB0), to: dark ? const Color(0xFFE3D6FF) : const Color(0xFF5E2BD0)),
       ),
       child: Slider(value: value, semanticFormatterCallback: (v) => formatDuration((v * totalMs).round()), onChanged: onChanged, onChangeEnd: onChangeEnd),
     )));
@@ -351,7 +359,7 @@ class _Needle extends SliderComponentShape {
       required SliderThemeData sliderTheme, required TextDirection textDirection, required double value, required double textScaleFactor, required Size sizeWithOverflow}) {
     final a = enableAnimation.value;
     if (a == 0) return;
-    context.canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: center, width: width, height: height), Radius.circular(width / 2)), Paint()..color = color.withValues(alpha: a));
+    context.canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: center, width: width, height: height), Radius.circular(width / 2)), Paint()..color = color.withValues(alpha: color.a * a));
   }
 }
 

@@ -5,8 +5,18 @@ class ModelFile {
   const ModelFile(this.name, this.repo, this.size, this.sha256);
   final String name, repo, sha256;
   final int size;
-  String get url => 'https://huggingface.co/$repo/resolve/main/$name';
+
+  /// Sempre a mesma versão do arquivo: se o autor publicar outra, quem já instalou e quem vai instalar não são afetados.
+  String get url => 'https://huggingface.co/$repo/resolve/${_versions[repo] ?? 'main'}/$name';
 }
+
+const _versions = {
+  'Serveurperso/ACE-Step-1.5-GGUF': '666ac70204440867d8c01ba4b119cc79c95b370a',
+  'unsloth/Qwen3.5-2B-GGUF': 'f6d5376be1edb4d416d56da11e5397a961aca8ae',
+  'unsloth/gemma-4-E2B-it-GGUF': '0314792d7f1f7e229411f620751375812bb9faf2',
+  'unsloth/gemma-4-E4B-it-GGUF': 'bfc15c382204943c3a8fff0c750b94ae2364d7a3',
+  'unsloth/gemma-4-12b-it-GGUF': 'fc034cfff751157913579611efad8462ac1be606',
+};
 
 /// [planner]: arranjador, que planeja melodia e estrutura antes de a música ser criada. Só no computador.
 enum ModelKind { music, lyrics, planner }
@@ -94,7 +104,11 @@ class Gpu {
   bool get software => RegExp('llvmpipe|lavapipe|swiftshader|basic render', caseSensitive: false).hasMatch(name);
 
   /// Vídeo embutido no processador, que divide a memória com ele.
-  bool get integrated => RegExp(r'(intel(?!.*\barc\b)|radeon(\(tm\))? (vega|graphics|\d{3}m))', caseSensitive: false).hasMatch(name);
+  bool get integrated {
+    final n = name.toLowerCase().replaceAll(RegExp(r'\((tm|r)\)'), '');
+    if (n.contains('intel')) return !RegExp(r'\barc (pro )?[ab]\d{2,3}\b').hasMatch(n); // Arc A770 e B580 são placas; "Arc Graphics" e "Arc 140V" vêm no processador
+    return RegExp(r'radeon.*\bgraphics$|radeon \d{3}m\b').hasMatch(n.trim());
+  }
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'vram': vramMb};
   factory Gpu.fromJson(Map<String, dynamic> j) => Gpu(j['id'] as String, j['name'] as String, j['vram'] as int);

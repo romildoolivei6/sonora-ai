@@ -16,11 +16,12 @@ compila() { # abi variante opções...
   local comum=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=$abi -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release
     -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=ON -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384" "$@")
   cmake -S "$w/ace" -B "$w/b/ace-$abi-$v" "${comum[@]}" > "$w/cmake.log" 2>&1 || { tail -30 "$w/cmake.log"; exit 1; }
-  cmake --build "$w/b/ace-$abi-$v" --target ace-synth > "$w/build.log" 2>&1 || { grep -E "error|FAILED" -A6 "$w/build.log" | head -40; exit 1; }
+  cmake --build "$w/b/ace-$abi-$v" --target ace-synth --target mp3-codec > "$w/build.log" 2>&1 || { grep -E "error|FAILED" -A6 "$w/build.log" | head -40; exit 1; }
   cmake -S "$w/llama" -B "$w/b/llama-$abi-$v" "${comum[@]}" -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_WEBUI=OFF > "$w/cmake.log" 2>&1 || { tail -30 "$w/cmake.log"; exit 1; }
   cmake --build "$w/b/llama-$abi-$v" --target llama-server > "$w/build.log" 2>&1 || { grep -E "error|FAILED" -A6 "$w/build.log" | head -40; exit 1; }
   local strip; strip=$(ls "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
   "$strip" -o "$out/libace_v$v.so" "$(find "$w/b/ace-$abi-$v" -name ace-synth -type f)"
+  "$strip" -o "$out/libmp3_v$v.so" "$(find "$w/b/ace-$abi-$v" -name mp3-codec -type f)"
   "$strip" -o "$out/libllama_v$v.so" "$(find "$w/b/llama-$abi-$v" -name llama-server -type f)"
   ls -la "$out"
 }

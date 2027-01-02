@@ -230,8 +230,8 @@ void main() {
 
   testWidgets('os controles continuam fazendo o mesmo', (t) async {
     final (b, s) = await open(t, const Size(390, 844), pc: false);
-    // Parada, a música não pode ser adiantada, como antes.
-    expect(t.widget<Slider>(find.byType(Slider)).onChanged, isNull);
+    // Parada, tocar na onda começa daquele ponto.
+    expect(t.widget<Slider>(find.byType(Slider)).onChangeEnd, isNotNull);
     await t.ensureVisible(find.byKey(const Key('compartilhar')));
     await t.tap(find.byKey(const Key('baixar_musica')));
     await settle(t);

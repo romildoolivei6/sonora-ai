@@ -184,10 +184,10 @@ void main() {
 
   test('mudar a pasta dos modelos leva os arquivos', () async {
     final (_, s) = await start(models: []);
-    File('${(s.downloader.dir..createSync(recursive: true)).path}/a.gguf').writeAsStringSync('modelo');
+    File('${(s.downloader.dir..createSync(recursive: true)).path}/vae-BF16.gguf').writeAsStringSync('modelo');
     final to = Directory.systemTemp.createTempSync('nova'), from = s.downloader.dir;
     await s.moveModels(to.path);
-    expect(File('${to.path}/a.gguf').readAsStringSync(), 'modelo');
+    expect(File('${to.path}/vae-BF16.gguf').readAsStringSync(), 'modelo');
     expect(from.listSync(), isEmpty);
     expect(s.downloader.dir.path, to.path);
   });

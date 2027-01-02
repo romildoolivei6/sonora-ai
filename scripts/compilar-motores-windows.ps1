@@ -16,6 +16,6 @@ cmake -S "$w\llama" -B "$w\b-llama" @comum -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF 
 cmake --build "$w\b-llama" --target llama-server | Select-Object -Last 3
 # As variantes de processador e a placa de vídeo são bibliotecas carregadas ao abrir; o alvo acima não as inclui.
 cmake --build "$w\b-llama" | Select-Object -Last 2
-Copy-Item "$w\b-ace\ace-synth.exe", "$w\b-ace\ace-lm.exe" "$saida\musica"; Get-ChildItem "$w\b-ace" -Filter 'ggml*.dll' | Copy-Item -Destination "$saida\musica"
+Copy-Item "$w\b-ace\ace-synth.exe", "$w\b-ace\ace-lm.exe", "$w\b-ace\mp3-codec.exe" "$saida\musica"; Get-ChildItem "$w\b-ace" -Filter 'ggml*.dll' | Copy-Item -Destination "$saida\musica"
 Copy-Item "$w\b-llama\bin\llama-server.exe" "$saida\letras"; Get-ChildItem "$w\b-llama\bin" -Filter '*.dll' | Copy-Item -Destination "$saida\letras"
 Get-ChildItem "$saida\musica", "$saida\letras" | Select-Object Name, Length | Format-Table -AutoSize

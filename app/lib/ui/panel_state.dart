@@ -1,10 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Painel ao lado da conversa, no computador. 0: ajustes, 1: letra, nulo: fechado.
+import '../data/state.dart';
+
+/// Painel ao lado da conversa, no computador. 0: ajustes, 1: letra, nulo: fechado. Começa fechado e lembra a última escolha.
 class PanelTab extends Notifier<int?> {
   @override
-  int? build() => 0;
-  void show(int? tab) => state = tab;
+  int? build() => int.tryParse(ref.read(settingsProvider)['panel'] ?? '');
+  void show(int? tab) {
+    state = tab;
+    ref.read(settingsProvider.notifier).set('panel', '${tab ?? ''}');
+  }
 }
 
 final panelProvider = NotifierProvider<PanelTab, int?>(PanelTab.new);

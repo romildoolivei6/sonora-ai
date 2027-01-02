@@ -30,7 +30,7 @@ android {
     }
 
     // Os motores são executáveis: precisam ser instalados como arquivos, e não lidos de dentro do APK.
-    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libace_*.so"; keepDebugSymbols += "**/libllama_*.so" } }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libace_*.so"; keepDebugSymbols += "**/libllama_*.so"; keepDebugSymbols += "**/libmp3_*.so" } }
 
     signingConfigs {
         if (keyFile.exists()) create("release") {

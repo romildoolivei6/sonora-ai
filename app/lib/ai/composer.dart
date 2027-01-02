@@ -3,15 +3,19 @@ import '../core/platform.dart';
 import '../core/util.dart';
 import '../data/lyrics.dart';
 import '../data/models.dart';
+import 'sound.dart';
 
 /// Entende o que a pessoa escreveu. Tudo aqui é regra simples: funciona sem nenhum modelo de letras.
 class Request {
-  const Request({this.lyrics = '', this.instruction = '', this.genre, this.voice, this.durationS, this.approved = false, this.onlySettings = false});
+  const Request({this.lyrics = '', this.instruction = '', this.genre, this.voice, this.durationS, this.approved = false, this.onlySettings = false, this.sound = (wanted: const [], refused: const [])});
 
   /// Letra pronta colada pela pessoa; vazia quando ela só descreveu a ideia.
   final String lyrics, instruction;
   final String? genre, voice;
   final int? durationS;
+
+  /// Instrumentos, clima e andamento citados.
+  final ({List<String> wanted, List<String> refused}) sound;
 
   /// "Pode gerar", "ficou ótimo".
   final bool approved;
@@ -22,10 +26,18 @@ class Request {
 
 final _tagLine = RegExp(r'^\s*\[[^\]\n]{1,40}\]\s*$', multiLine: true);
 
-String? detectGenre(String text) {
+/// O estilo citado primeiro. Com [named], só aceita o nome do estilo, e não palavras que apenas sugerem um.
+String? detectGenre(String text, {bool named = false}) {
   final t = ' ${fold(text).replaceAll(RegExp(r'[^a-z0-9\- ]+'), ' ')} ';
-  for (final g in genres) {
-    if (g.words.any((w) => t.contains(' $w '))) return g.name;
+  for (final list in [(Genre g) => g.words, if (!named) (Genre g) => g.hints]) {
+    (int, int, String)? best;
+    for (final g in genres) {
+      for (final w in list(g)) {
+        final i = t.indexOf(' $w ');
+        if (i >= 0 && (best == null || i < best.$1 || (i == best.$1 && w.length > best.$2))) best = (i, w.length, g.name);
+      }
+    }
+    if (best != null) return best.$3;
   }
   return null;
 }
@@ -42,7 +54,7 @@ String? detectVoice(String text) {
 
 int? detectDuration(String text) {
   final t = fold(text);
-  final min = RegExp(r'\b(\d)(?:[:,.](\d{1,2}))?\s*(?:min|minuto)').firstMatch(t);
+  final min = RegExp(r'\b(\d{1,2})(?:[:,.](\d{1,2}))?\s*(?:min|mins|minutos?)\b').firstMatch(t);
   if (min != null) {
     final m = int.parse(min.group(1)!), rest = min.group(2);
     final s = rest == null ? 0 : rest.length == 1 ? int.parse(rest) * 6 : int.parse(rest);
@@ -71,16 +83,25 @@ int? detectDuration(String text) {
   return (instruction: '', lyrics: t);
 }
 
-const _approve = ['sim', 'ok', 'okay', 'pode', 'pode gerar', 'gera', 'gerar', 'gere', 'gera ai', 'gerar musica', 'pronto', 'perfeito', 'bora', 'manda', 'manda ver', 'isso', 'isso ai', 'ficou bom', 'ficou otimo', 'gostei', 'amei', 'aprovado', 'pode fazer', 'cria', 'criar', 'ta bom', 'esta bom', 'ta otimo'];
+const _approve = ['sim', 'ok', 'okay', 'pode', 'gera', 'gerar', 'gere', 'pronto', 'perfeito', 'perfeita', 'bora', 'manda', 'isso', 'ficou', 'ficou bom', 'ficou boa', 'ficou otimo', 'ficou otima', 'ficou perfeito', 'ficou perfeita', 'ficou lindo', 'ficou linda', 'ficou show', 'gostei', 'adorei', 'amei', 'aprovado', 'aprovada', 'cria', 'criar', 'crie', 'faz', 'faca', 'ta bom', 'ta boa', 'esta bom', 'esta otimo', 'ta otimo', 'ta otima', 'muito bom', 'muito boa', 'beleza', 'certo', 'show', 'lindo', 'linda', 'maravilha', 'vai', 'fechado', 'combinado', 'e isso'];
+
+/// Uma aprovação só tem estas palavras. Qualquer outra ("não", "mas", "mais", "ruim") quer dizer que há algo a mudar.
+final _approveWords = {...'a o as os e essa esse esta isso ai agora ja entao por favor pfv pra para mim gente musica cancao som mesmo assim tudo muito demais mais_nada logo sim ok okay pode gerar gera gere fazer faz faca criar cria crie mandar manda ver bala bora vamos la ficou ta bom boa otimo otima perfeito perfeita lindo linda show top legal gostei adorei amei aprovado aprovada pronto certo beleza maravilha vai fechado combinado obrigado obrigada valeu'.split(' ')};
+
+final _story = RegExp(r'\b(letra|verso|refrao|ponte|rima|engracad\w*|triste|alegre|emocion\w*|nome|palavra|frase|linha|tema|sobre|escrev\w*|historia|cont[ae]r?|diz|diga|dizer|fal[ae]r?|acrescent\w*|adicion\w*|ele|ela|eles|elas|personagem|titulo|comeco|final|acaba|termina|ruim|estrofe)\b');
+final _edit = RegExp(r'\b(tir[ae]r?|inclu\w+|coloc\w+|poe|bota|bote)\b');
+final _switch = RegExp(r'\b(estilo|ritmo|genero|versao|mud\w+|troc\w+|transform\w+|vir[ae]r?|pass[ae]|quero|prefiro|melhor|em|para|pra|num|um|uma|faz|faca|deix[ae]|como|tipo)\b');
 
 Request understand(String text, {bool hasDraft = false}) {
   final parts = splitLyrics(text), ask = parts.lyrics.isEmpty ? text : parts.instruction;
-  final plain = fold(ask).replaceAll(RegExp(r'[^a-z0-9 ]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-  final genre = detectGenre(ask), voice = detectVoice(ask), secs = detectDuration(ask), words = plain.split(' ').length;
-  final touches = RegExp(r'\b(letra|verso|refrao|ponte|rima|engracad|triste|alegre|emocion|romantic|nome|palavra|frase|tema|sobre|tira|tire|inclui|inclua|coloca|coloque|fala|fale|escrev|outra historia)').hasMatch(plain);
-  return Request(lyrics: parts.lyrics, instruction: ask, genre: genre, voice: voice, durationS: secs,
-      approved: hasDraft && parts.lyrics.isEmpty && words <= 5 && _approve.any((a) => plain == a || plain.startsWith('$a ')) && !touches && genre == null && voice == null && secs == null,
-      onlySettings: hasDraft && parts.lyrics.isEmpty && words <= 12 && !touches && (genre != null || voice != null || secs != null));
+  final plain = fold(ask).replaceAll(RegExp(r'[^a-z0-9 ]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim(), words = plain.split(' ');
+  final talk = hasDraft && parts.lyrics.isEmpty, story = _story.hasMatch(plain), sound = soundsIn(ask);
+  // Com uma música aberta, "ele foi ao baile" é parte da história: só troca o estilo quem fala de trocar, ou diz só o nome.
+  final genre = !talk ? detectGenre(ask) : story && !RegExp(r'\b(estilo|ritmo|genero)\b').hasMatch(plain) ? null : words.length <= 3 || _switch.hasMatch(plain) ? detectGenre(ask, named: true) : null;
+  final voice = detectVoice(ask), secs = detectDuration(ask), heard = sound.wanted.isNotEmpty || sound.refused.isNotEmpty;
+  return Request(lyrics: parts.lyrics, instruction: ask, genre: genre, voice: voice, durationS: secs, sound: sound,
+      approved: talk && words.length <= 7 && genre == null && voice == null && secs == null && !heard && words.every(_approveWords.contains) && _approve.any((a) => plain == a || plain.startsWith('$a ')),
+      onlySettings: talk && words.length <= 12 && !story && (genre != null || voice != null || secs != null || heard) && (heard || !_edit.hasMatch(plain)));
 }
 
 // --- modelo de letras ---
@@ -101,10 +122,13 @@ quatro linhas curtas
 [Refrão]
 repita o refrão''';
 
+const _longer = '\n\nEsta música é longa. Escreva as partes nesta ordem: [Verso 1], [Refrão], [Verso 2], [Refrão], [Ponte], [Refrão], [Verso 3] e [Refrão final], com quatro linhas em cada uma.';
+
 String formatSong(Draft d) => 'Título: ${d.title}\nEstilo: ${d.genre}\nClima: ${d.mood}\nVoz: ${d.voice.toLowerCase()}\nLetra:\n${d.lyrics}';
 
-List<Map<String, String>> composeMessages(String request, {Draft? current}) => [
-      {'role': 'system', 'content': lyricistPrompt},
+/// [seconds]: duração pedida; músicas longas ganham mais partes.
+List<Map<String, String>> composeMessages(String request, {Draft? current, int seconds = 0}) => [
+      {'role': 'system', 'content': seconds >= 130 && (current == null || current.lyrics.isEmpty) ? '$lyricistPrompt$_longer' : lyricistPrompt},
       if (current != null && current.lyrics.isNotEmpty) ...[
         {'role': 'user', 'content': 'Escreva a música.'},
         {'role': 'assistant', 'content': formatSong(current)},
@@ -167,7 +191,7 @@ String titleFrom(String lyrics) {
 int naturalDuration(Draft d) {
   if (d.instrumental) return 60;
   final lines = sungLines(d.lyrics).length;
-  return ((lines * 3.6 + 14) / 5).round().clamp(6, 48) * 5;
+  return ((lines * 3.6 + 26) / 5).round().clamp(6, maxSeconds ~/ 5) * 5; // 26 s para a introdução, as passagens e o encerramento
 }
 
 int durationOf(Draft d) => d.durationS > 0 ? d.durationS.clamp(d.edit == null ? 20 : 5, maxSeconds) : naturalDuration(d);
@@ -204,13 +228,19 @@ String _sectionName(String name) {
 int stepsOf(Draft d, int base) => d.quality == 0 ? base ~/ 2 : d.quality == 2 ? base + base ~/ 2 : base;
 
 Map<String, dynamic> engineRequest(Draft d, {required String model, required int seed, int steps = 8, String format = 'mp3', String planner = ''}) {
-  final g = genreOf(d.genre);
+  final g = genreOf(d.genre), sung = !d.instrumental, tempo = d.bpm ?? (g.bpm * soundTempo(d.sound)).round();
+  final parts = parseSections(lyricsThatFit(d)).map((s) => '[${_sectionName(s.name)}]${s.text.isEmpty ? '' : '\n${s.text}'}').toList();
+  // Numa música completa, pede introdução e encerramento: sem isso ela começa cantando e para de repente.
+  if (d.edit == null && parts.isNotEmpty && !isPreview(d) && (d.durationS == 0 || d.durationS >= 60)) {
+    if (!parts.first.startsWith('[Intro')) parts.insert(0, '[Intro]');
+    if (!parts.last.startsWith('[Outro')) parts.add('[Outro]');
+  }
   return {
     'synth_model': model,
-    'caption': [g.tags, if (d.extra.isNotEmpty) d.extra, ?_moods[fold(d.mood)], voices[d.voice] ?? voices['Masculina']!, if (!d.instrumental) 'Brazilian Portuguese vocals, clear vocals', 'polished production'].join(', '),
-    'lyrics': d.instrumental ? '[Instrumental]' : parseSections(lyricsThatFit(d)).map((s) => '[${_sectionName(s.name)}]${s.text.isEmpty ? '' : '\n${s.text}'}').join('\n\n'),
-    'bpm': d.bpm ?? g.bpm, 'duration': durationOf(d), 'timesignature': d.time.isEmpty ? '4' : d.time, if (d.key.isNotEmpty) 'keyscale': d.key, 'vocal_language': 'pt', 'inference_steps': stepsOf(d, steps), 'seed': seed, 'output_format': format, 'mp3_bitrate': desktop ? 320 : 192,
-    if (planner.isNotEmpty) ...{'lm_model': planner, 'use_cot_caption': false},
+    'caption': [g.tags, ...soundTags(d.sound), if (d.extra.isNotEmpty) d.extra, ?_moods[fold(d.mood)], voices[d.voice] ?? voices['Masculina']!, if (sung && g.vocals.isNotEmpty) g.vocals, if (d.voice == 'Dueto' && g.duet.isNotEmpty) g.duet, if (sung) 'Brazilian Portuguese vocals, clear vocals', 'polished production'].join(', '),
+    'lyrics': d.instrumental ? '[Instrumental]' : parts.join('\n\n'),
+    'bpm': tempo.clamp(40, 200), 'duration': durationOf(d), 'timesignature': d.time.isEmpty ? '4' : d.time, if (d.key.isNotEmpty) 'keyscale': d.key, 'vocal_language': 'pt', 'inference_steps': stepsOf(d, steps), 'seed': seed, 'output_format': format, 'mp3_bitrate': desktop ? 320 : 192,
+    if (planner.isNotEmpty) ...{'lm_model': planner, 'use_cot_caption': false, 'lm_seed': seed},
     if (d.edit case final e?) ...{
       'task_type': e['task'],
       if (e['task'] == 'repaint') ...{'repainting_start': e['start'], 'repainting_end': e['end']} else 'audio_cover_strength': e['strength'] ?? 0.5,

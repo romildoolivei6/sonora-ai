@@ -10,6 +10,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -80,6 +81,7 @@ class MainActivity : AudioServiceActivity() {
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
                 result.success(null)
             }
+            "metered" -> result.success(getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
             "askNotifications" -> askNotifications(result)
             "working" -> { WorkService.update(applicationContext, arg("title"), arg("text"), call.argument<Int>("percent")!!); result.success(null) }
             "idle" -> { WorkService.stop(); result.success(null) }
@@ -104,6 +106,9 @@ class MainActivity : AudioServiceActivity() {
             "features" to features, "abi" to Build.SUPPORTED_ABIS.first(), "fast" to fast, "libDir" to applicationInfo.nativeLibraryDir,
         )
     }
+
+    /** Voltar na tela inicial só minimiza: fechar mataria a música que está sendo criada. */
+    override fun popSystemNavigator(): Boolean { moveTaskToBack(true); return true }
 
     override fun onResume() { super.onResume(); visible = true }
     override fun onPause() { visible = false; super.onPause() }

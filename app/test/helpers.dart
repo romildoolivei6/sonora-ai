@@ -84,7 +84,7 @@ Uint8List wav(double Function(int) wave) {
 }
 
 /// Motores de mentira, com as mesmas mensagens dos verdadeiros.
-Directory fakeEngines({String music = '', String? answer, String gpus = '', String wrong = 'false'}) {
+Directory fakeEngines({String music = '', String? answer, String gpus = '', String wrong = 'false', bool polish = false}) {
   final d = Directory.systemTemp.createTempSync('motores');
   void script(String name, String body) {
     File('${d.path}/$name')
@@ -107,8 +107,15 @@ cp "\$4" pedido.json
 grep -q '"output_format":"wav' "\$4" && ext=wav || ext=mp3
 som=${d.path}/certo.wav
 if [[ "\$*" == *Vulkan* ]] && $wrong; then som=${d.path}/errado.wav; fi
+if grep -q wav32 "\$4"; then cp ${d.path}/cheia.wav "\$(basename "\$4" .json)0.wav"; exit 0; fi
 if [ \$ext = wav ]; then cp \$som "\$(basename "\$4" .json)0.wav"; else head -c 4000 /dev/zero > "\$(basename "\$4" .json)0.mp3"; fi
 ''';
+  if (polish) {
+    File('${d.path}/cheia.wav').writeAsBytesSync(wav32(seconds: 6, level: 0.9, silence: 2));
+    for (final n in ['libmp3_v1.so', 'musica/mp3-codec']) {
+      script(n, '#!/bin/bash\necho "\$@" > mp3.txt\ncp "\$2" "\$4"\n');
+    }
+  }
   script('libace_v1.so', synth);
   script('musica/ace-synth', synth);
   script('musica/ace-lm', '#!/bin/bash\nfor i in 10 50 140; do echo "[LM-Phase2] Step \$i, 1 active, \$i total codes, 9 tok/s" >&2; done\ncp "\$4" musica0.json\n');
@@ -141,3 +148,29 @@ http.server.ThreadingHTTPServer(("127.0.0.1", porta), H).serve_forever()
 }
 
 ModelFile fileOf(String name, List<int> bytes) => ModelFile(name, 'x', bytes.length, sha256.convert(bytes).toString());
+
+/// WAV estéreo de 32 bits, como o motor entrega: um tom com batidas e [silence] segundos mudos no fim.
+Uint8List wav32({required double seconds, required double level, double silence = 0}) {
+  final loud = (seconds * 48000).round(), frames = loud + (silence * 48000).round(), d = ByteData(44 + frames * 8);
+  for (final (i, t) in [(0, 'RIFF'), (8, 'WAVE'), (12, 'fmt '), (36, 'data')]) {
+    for (var k = 0; k < 4; k++) {
+      d.setUint8(i + k, t.codeUnitAt(k));
+    }
+  }
+  d
+    ..setUint32(4, 36 + frames * 8, Endian.little)
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 3, Endian.little)
+    ..setUint16(22, 2, Endian.little)
+    ..setUint32(24, 48000, Endian.little)
+    ..setUint16(32, 8, Endian.little)
+    ..setUint16(34, 32, Endian.little)
+    ..setUint32(40, frames * 8, Endian.little);
+  for (var i = 0; i < loud; i++) {
+    final v = level * sin(i * 2 * pi * 997 / 48000) * (i % 24000 < 1200 ? 1 : 0.45);
+    d
+      ..setFloat32(44 + i * 8, v, Endian.little)
+      ..setFloat32(48 + i * 8, v * 0.8, Endian.little);
+  }
+  return d.buffer.asUint8List();
+}

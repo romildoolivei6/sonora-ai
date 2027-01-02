@@ -17,7 +17,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/android/app/src/main/jniLibs/${{ matrix.abi }}
-          key: motores-${{ matrix.abi }}-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          key: motores-${{ matrix.abi }}-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
       - if: steps.guardados.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build > /dev/null
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: app/android/app/src/main/jniLibs/arm64-v8a
-          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
           fail-on-cache-miss: true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: app/android/app/src/main/jniLibs/x86_64
-          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
           fail-on-cache-miss: true
       # Mesmo código para o emulador, que usa processador x86.
       - run: rm -rf android/app/src/main/jniLibs/arm64-v8a && flutter build apk --release --target-platform android-x64 && cp build/app/outputs/flutter-apk/app-release*.apk /tmp/s/x86_64-sem-assinatura.apk
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: app/android/app/src/main/jniLibs/x86_64
-          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          key: motores-x86_64-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
           fail-on-cache-miss: true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
@@ -140,7 +140,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: app/android/app/src/main/jniLibs/arm64-v8a
-          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/llama-commit.txt') }}
+          key: motores-arm64-v8a-${{ hashFiles('scripts/compilar-motores.sh', 'scripts/ajustar-ace.py', 'scripts/llama-commit.txt') }}
           fail-on-cache-miss: true
       - run: bash scripts/teste-arm.sh app/android/app/src/main/jniLibs/arm64-v8a
 
@@ -155,6 +155,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: /tmp/tudo }
       - run: |
-          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao && cp /tmp/tudo/apks/arm64-sem-assinatura.apk /tmp/tudo/apks/pubspec.lock . && cp -r /tmp/tudo/telas-* . 2>/dev/null || true
+          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao && cp /tmp/tudo/apks/pubspec.lock . && { ${{ needs.app.result == 'success' && needs.aparelho.result == 'success' }} && cp /tmp/tudo/apks/arm64-sem-assinatura.apk . || echo 'Reprovado nos testes: só as telas' > REPROVADO.txt; } && cp -r /tmp/tudo/telas-* . 2>/dev/null || true
           echo "${{ github.sha }}" > commit.txt && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Compilação de ${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" compilacao

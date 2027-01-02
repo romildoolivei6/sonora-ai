@@ -12,6 +12,9 @@ class Native {
   /// Energia média de cada 1024 amostras do áudio, para desenhar a onda da música. Nulo se não der para ler.
   static Future<List<double>?> levels(String path) => _ch.invokeMethod<Float64List>('levels', {'path': path});
 
+  // --- só no Android ---
+  static Future<bool> metered() async => await _ch.invokeMethod<bool>('metered') ?? false;
+
   // --- só no Windows ---
   /// A pessoa desligou as animações do Windows.
   static Future<bool> calm() async => await _ch.invokeMethod<bool>('calm') ?? false;

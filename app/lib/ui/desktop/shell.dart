@@ -36,10 +36,13 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
   bool get _typing => FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>() != null;
 
+  bool get _onControl => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<InkWell>() != null || FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<Slider>() != null;
+
   bool _key(KeyEvent e) {
     if (e is! KeyDownEvent || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
     final k = e.logicalKey, sections = ref.read(sectionProvider.notifier);
-    if (k == LogicalKeyboardKey.space && !_typing) {
+    // Com o foco em um botão, Espaço aciona o botão.
+    if (k == LogicalKeyboardKey.space && !_typing && !_onControl) {
       final p = ref.read(playerProvider);
       if (p.current == null) return false;
       p.player.playing ? p.pause() : p.play();
@@ -50,7 +53,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       _newSong();
     } else if (k == LogicalKeyboardKey.enter) {
       final id = ref.read(openProjectProvider), studio = ref.read(studioProvider.notifier), w = ref.read(studioProvider);
-      if (id == null || w.busy || w.composing != null) return false;
+      if (id == null || w.locked || ref.read(sectionProvider) != Section.chat) return false;
       studio.db.project(id).then((p) {
         if (p != null && (p.draft.lyrics.isNotEmpty || p.draft.instrumental)) studio.generate(id, p.draft, count: studio.versions);
       });
@@ -118,10 +121,7 @@ class _Sidebar extends ConsumerWidget {
                 ref.read(openProjectProvider.notifier).open(p.id);
                 ref.read(sectionProvider.notifier).open(Section.chat);
               }, onDelete: () async {
-                if (ref.read(studioProvider).composing == p.id) return context.toast('Espere a letra terminar.');
-                if (!await confirm(context, title: 'Apagar conversa?', text: 'As músicas dela continuam em Minhas músicas.', action: 'Apagar', danger: true)) return;
-                if (ref.read(openProjectProvider) == p.id) ref.read(openProjectProvider.notifier).open(null);
-                await ref.read(dbProvider).deleteProject(p.id);
+                if (await confirm(context, title: 'Apagar conversa?', text: 'As músicas prontas continuam em Minhas músicas. Se uma estiver sendo criada nesta conversa, ela é cancelada.', action: 'Apagar', danger: true)) await studio.deleteConversation(p.id);
               });
             })),
       if (w.downloading || w.busy) Padding(padding: const EdgeInsets.fromLTRB(22, 10, 16, 4), child: _Status(w)),
@@ -138,7 +138,7 @@ class _Status extends ConsumerWidget {
   final Work w;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (label, value) = w.testing != null ? ('Testando: ${w.testing}', w.progress.fraction) : w.generating != null ? (w.progress.label, w.progress.fraction) : ('Baixando modelos', null);
+    final (label, value) = w.moving ? ('Mudando os modelos de pasta', null) : w.testing != null ? ('Testando: ${w.testing}', w.progress.fraction) : w.generating != null ? (w.progress.label, w.progress.fraction) : ('Baixando modelos', null);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), const SizedBox(height: 6),
       LinearProgressIndicator(value: value == 0 ? null : value, minHeight: 4, borderRadius: BorderRadius.circular(3)),

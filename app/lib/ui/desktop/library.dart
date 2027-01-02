@@ -48,7 +48,7 @@ class _LibraryViewState extends ConsumerState<LibraryView> {
         row(const SizedBox(), head('titulo', 'Título'), head('estilo', 'Estilo'), head('duracao', 'Duração'), Text('Modelo', style: muted.copyWith(fontWeight: FontWeight.w600)), head('data', 'Criada'), const SizedBox()),
         Divider(color: context.colors.outlineVariant),
         Expanded(child: list.isEmpty ? Center(child: Text('Nada encontrado para "$_query".', style: muted)) : ListView.builder(itemCount: list.length, itemExtent: 64, itemBuilder: (context, i) {
-          final s = list[i], mine = current == s.id, studioBusy = w.busy;
+          final s = list[i], mine = current == s.id, studioBusy = w.locked;
           return InkWell(key: Key('item_${s.id}'), borderRadius: BorderRadius.circular(10), onDoubleTap: () => guard(context, () => ref.read(playerProvider).playSongs(list, index: i)), child: row(
             Row(children: [const SizedBox(width: 2), Semantics(button: true, label: mine && playing ? 'Pausar ${s.title}' : 'Tocar ${s.title}', child: GestureDetector(onTap: () => guard(context, () async => mine ? (playing ? ref.read(playerProvider).pause() : ref.read(playerProvider).play()) : ref.read(playerProvider).playSongs(list, index: i)), child: Stack(alignment: Alignment.center, children: [CoverImage(s, size: 48), Icon(mine && playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 28)])))]),
             Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: mine ? context.colors.onPrimaryContainer : null)),

@@ -8,8 +8,11 @@ int? _i(Object? v) => v is num ? v.toInt() : null;
 
 /// Uma música pronta para gerar. Os nomes do JSON são os da versão 1, para aproveitar o que já estava salvo.
 class Draft {
-  const Draft({this.title = '', this.lyrics = '', this.genre = '', this.mood = '', this.voice = '', this.bpm, this.extra = '', this.durationS = 0, this.seed, this.key = '', this.time = '', this.quality = 1, this.fixedSeed, this.edit});
+  const Draft({this.title = '', this.lyrics = '', this.genre = '', this.mood = '', this.voice = '', this.bpm, this.extra = '', this.durationS = 0, this.seed, this.key = '', this.time = '', this.quality = 1, this.fixedSeed, this.edit, this.sound = ''});
   final String title, lyrics, genre, mood, voice, extra;
+
+  /// Instrumentos, clima e andamento que a pessoa descreveu, em português e separados por vírgula.
+  final String sound;
   final int? bpm, seed;
 
   /// Tom, como "A minor", e compasso, como "3". Vazios: o modelo escolhe.
@@ -35,11 +38,11 @@ class Draft {
         : old.contains('sem vocais') ? noVoice : old.contains('dueto') ? 'Dueto' : old.contains('feminina') ? 'Feminina' : old.contains('masculina') ? 'Masculina' : '';
     return Draft(title: _s(j['title']), lyrics: _s(j['lyrics']), genre: _s(j['genre']) == 'Funk brasileiro' ? 'Funk' : _s(j['genre']), mood: _s(j['mood']), voice: voice,
         bpm: _i(j['bpm']), extra: _s(j['style_prompt']), durationS: _i(j['duration_s']) ?? 0, seed: _i(j['seed']),
-        key: _s(j['key']), time: _s(j['time']), quality: _i(j['quality']) ?? 1, fixedSeed: _i(j['fixed_seed']), edit: (j['edit'] as Map?)?.cast<String, dynamic>());
+        key: _s(j['key']), time: _s(j['time']), quality: _i(j['quality']) ?? 1, fixedSeed: _i(j['fixed_seed']), sound: _s(j['sound']), edit: (j['edit'] as Map?)?.cast<String, dynamic>());
   }
 
   Map<String, dynamic> toJson() => {'title': title, 'lyrics': lyrics, 'genre': genre, 'mood': mood, 'voice': voice, 'bpm': bpm, 'style_prompt': extra, 'duration_s': durationS, 'seed': seed,
-        'key': key, 'time': time, 'quality': quality, 'fixed_seed': fixedSeed, 'edit': edit};
+        'key': key, 'time': time, 'quality': quality, 'fixed_seed': fixedSeed, 'sound': sound, 'edit': edit};
   Draft withFields(Map<String, dynamic> changes) => Draft.fromJson({...toJson(), ...changes});
 }
 

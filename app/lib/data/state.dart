@@ -13,8 +13,11 @@ import '../ai/models.dart';
 import '../core/catalog.dart';
 import '../core/platform.dart';
 import '../core/util.dart';
+import '../ai/sound.dart';
 import '../services/cover_art.dart';
+import '../services/finish.dart';
 import '../services/id3.dart';
+import '../services/log.dart';
 import '../services/native.dart';
 import '../services/player.dart';
 import 'database.dart';
@@ -31,15 +34,26 @@ class Paths {
   String audio(String name) => _join(_join(docs, 'audio'), name);
   String cover(String name) => _join(_join(docs, 'covers'), name);
   Directory get models => Directory(_join(docs, 'models'));
+
+  /// Pasta vazia para um trabalho. Se a anterior ainda estiver em uso por outro programa, usa outra.
   Directory fresh(String name) {
-    final d = Directory(_join(cache, name));
-    if (d.existsSync()) d.deleteSync(recursive: true);
-    return d..createSync(recursive: true);
+    for (var n = 0; ; n++) {
+      final d = Directory(_join(cache, n == 0 ? name : '$name-$n'));
+      try {
+        if (d.existsSync()) d.deleteSync(recursive: true);
+        return d..createSync(recursive: true);
+      } on FileSystemException {
+        if (n == 5) rethrow;
+      }
+    }
   }
+
+  /// Pasta que continua a mesma. O motor de letras mora nela por alguns minutos, e o Windows não deixa apagar a pasta de um programa aberto.
+  Directory lasting(String name) => Directory(_join(cache, name))..createSync(recursive: true);
 }
 
 class Boot {
-  const Boot({required this.db, required this.paths, required this.player, required this.settings, required this.device, required this.downloader, this.version = '2.2.0'});
+  const Boot({required this.db, required this.paths, required this.player, required this.settings, required this.device, required this.downloader, this.version = '2.3.0', this.modelsAway = ''});
   final AppDatabase db;
   final Paths paths;
   final SonoraPlayer player;
@@ -47,6 +61,9 @@ class Boot {
   final Device device;
   final Downloader downloader;
   final String version;
+
+  /// Pasta dos modelos que não foi encontrada ao abrir, como um disco externo desligado.
+  final String modelsAway;
 }
 
 final bootProvider = Provider<Boot>((ref) => throw UnimplementedError());
@@ -109,7 +126,7 @@ final openProjectProvider = NotifierProvider<OpenProject, String?>(OpenProject.n
 
 /// O que está acontecendo agora.
 class Work {
-  const Work({this.queue = const [], this.got = const {}, this.verifying = false, this.downloadError, this.composing, this.partial = '', this.generating, this.progress = const Progress(0, 'Preparando'), this.startedAt = 0, this.pending = 0, this.testing});
+  const Work({this.queue = const [], this.got = const {}, this.verifying = false, this.downloadError, this.composing, this.partial = '', this.generating, this.progress = const Progress(0, 'Preparando'), this.startedAt = 0, this.pending = 0, this.testing, this.moving = false, this.speed = 0});
   final List<String> queue; // modelos sendo baixados, na ordem
   final Map<String, int> got; // bytes por arquivo
   final bool verifying;
@@ -125,17 +142,26 @@ class Work {
 
   /// Teste de velocidade em andamento: o que está sendo medido.
   final String? testing;
-  bool get busy => generating != null || testing != null;
+
+  /// Mudando os modelos de pasta.
+  final bool moving;
+
+  /// Bytes por segundo do download, medidos nos últimos segundos. Zero: ainda medindo.
+  final double speed;
+  bool get busy => generating != null || testing != null || moving;
+
+  /// O motor está em uso por qualquer trabalho, inclusive a escrita da letra.
+  bool get locked => busy || composing != null;
   bool get downloading => queue.isNotEmpty;
-  Work copy({List<String>? queue, Map<String, int>? got, bool? verifying, String? Function()? downloadError, String? Function()? composing, String? partial, String? Function()? generating, Progress? progress, int? startedAt, int? pending, String? Function()? testing}) => Work(
+  Work copy({List<String>? queue, Map<String, int>? got, bool? verifying, String? Function()? downloadError, String? Function()? composing, String? partial, String? Function()? generating, Progress? progress, int? startedAt, int? pending, String? Function()? testing, bool? moving, double? speed}) => Work(
       queue: queue ?? this.queue, got: got ?? this.got, verifying: verifying ?? this.verifying, downloadError: downloadError == null ? this.downloadError : downloadError(), composing: composing == null ? this.composing : composing(),
       partial: partial ?? this.partial, generating: generating == null ? this.generating : generating(), progress: progress ?? this.progress, startedAt: startedAt ?? this.startedAt,
-      pending: pending ?? this.pending, testing: testing == null ? this.testing : testing());
+      pending: pending ?? this.pending, testing: testing == null ? this.testing : testing(), moving: moving ?? this.moving, speed: speed ?? this.speed);
 }
 
 class Studio extends Notifier<Work> {
   final music = MusicEngine(), lyrics = LyricEngine();
-  var _lastNotice = 0;
+  var _lastNotice = 0, _creating = '';
 
   @override
   Work build() {
@@ -203,7 +229,8 @@ class Studio extends Notifier<Work> {
     String title, text;
     int? percent;
     if (w.busy) {
-      (title, text, percent) = (w.testing != null ? 'Testando a velocidade' : 'Criando sua música', w.progress.label, (w.progress.fraction * 100).round());
+      final f = w.progress.fraction, left = f > 0.25 ? (nowMs() - w.startedAt) / 1000 / f * (1 - f) : -1;
+      (title, text, percent) = (w.testing != null ? 'Testando a velocidade' : w.moving ? 'Mudando os modelos de pasta' : _creating.isEmpty ? 'Criando sua música' : 'Criando "$_creating"', left < 0 ? w.progress.label : left < 60 ? 'Falta menos de 1 min' : 'Faltam cerca de ${(left / 60).ceil()} min', (f * 100).round());
     } else if (w.downloading) {
       final models = [for (final id in w.queue) modelById(id)!], files = {for (final m in models) for (final f in m.files) f.name: f}.values, total = files.fold(0, (n, f) => n + f.size);
       final done = files.fold(0, (n, f) => n + (downloader.has(f) ? f.size : w.got[f.name] ?? 0));
@@ -232,40 +259,92 @@ class Studio extends Notifier<Work> {
   }
 
   // --- modelos ---
-  Future<void> download(List<AiModel> models) async {
-    final add = [for (final m in models) if (!state.queue.contains(m.id) && !downloader.ready(m)) m.id];
+  /// Modelos que ficaram para baixar quando a pessoa pausou, a conexão caiu ou o aplicativo fechou.
+  List<AiModel> get unfinished => [for (final id in (_setting('downloads') ?? '').split(',')) if (modelById(id) case final m? when !downloader.ready(m)) m];
+
+  /// A rede atual cobra por dados? Só o Android informa.
+  Future<bool> get metered async {
+    try {
+      return !desktop && await Native.metered();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [mobileData]: a pessoa aceitou usar os dados móveis.
+  Future<void> download(List<AiModel> models, {bool mobileData = false}) async {
+    final add = [for (final m in models) if (!state.queue.contains(m.id) && !downloader.ready(m)) m.id], settings = ref.read(settingsProvider.notifier);
     final running = state.downloading;
     _set(state.copy(queue: [...state.queue, ...add], downloadError: () => null));
+    await settings.set('downloads', state.queue.join(','));
     if (running || state.queue.isEmpty) return;
+    downloader.resume();
     unawaited(_quiet(() async => Native.askNotifications()));
+    String? problem;
+    var mark = nowMs(), bytes = 0, checked = nowMs();
     try {
       while (state.queue.isNotEmpty) {
         final m = modelById(state.queue.first)!;
         for (final f in m.files) {
           if (downloader.has(f)) continue;
-          var shown = 0;
+          var shown = 0, before = downloader.part(f).existsSync() ? downloader.part(f).lengthSync() : 0;
           await downloader.fetch(f, onBytes: (n) {
+            bytes += max(0, n - before);
+            before = n;
             if (n - shown < 400000 && n != f.size) return;
             shown = n;
-            _set(state.copy(got: {...state.got, f.name: n}, verifying: false));
+            var speed = state.speed;
+            if (nowMs() - mark > 4000) {
+              final now = bytes * 1000 / (nowMs() - mark);
+              speed = speed == 0 ? now : speed * 0.6 + now * 0.4;
+              mark = nowMs();
+              bytes = 0;
+            }
+            if (!mobileData && nowMs() - checked > 15000) {
+              checked = nowMs();
+              unawaited(metered.then((yes) {
+                if (!yes || !state.downloading) return;
+                problem = 'O Wi-Fi caiu, então pausei para não gastar seus dados móveis.';
+                downloader.pause();
+              }));
+            }
+            _set(state.copy(got: {...state.got, f.name: n}, verifying: false, speed: speed));
           }, onVerify: () => _set(state.copy(verifying: true)));
           _set(state.copy(verifying: false));
         }
         _set(state.copy(queue: state.queue.skip(1).toList()));
+        await settings.set('downloads', state.queue.join(','));
       }
       unawaited(_quiet(() => Native.finished('Modelos prontos', 'Já dá para criar músicas sem internet.')));
     } on Cancelled {
-      _set(state.copy(queue: [], verifying: false));
+      /* pausado: a lista guardada permite continuar */
     } on AiError catch (e) {
-      _set(state.copy(queue: [], verifying: false, downloadError: () => e.message));
+      problem = e.message;
+    } catch (e, s) {
+      Log.error('Download', e, s);
+      problem = 'O download parou. Toque em Continuar para tentar de novo.';
+    } finally {
+      // Aconteça o que acontecer, a fila é liberada: senão nenhum outro download começaria.
+      if (ref.mounted) _set(state.copy(queue: [], verifying: false, speed: 0, downloadError: () => problem));
     }
   }
 
+  /// Desiste dos downloads que ficaram pela metade e libera o espaço.
+  Future<void> discardDownloads() async {
+    for (final m in unfinished) {
+      for (final f in m.files) {
+        if (downloader.part(f).existsSync()) downloader.part(f).deleteSync();
+      }
+    }
+    await ref.read(settingsProvider.notifier).set('downloads', '');
+    _set(state.copy(downloadError: () => null, got: {}));
+  }
+
   /// Baixa o modelo que faltou para uma conversa e, quando é o de letras, já atende o pedido que ficou esperando.
-  Future<void> downloadFor(String id, ModelKind kind) async {
+  Future<void> downloadFor(String id, ModelKind kind, {bool mobileData = false}) async {
     final m = device.best(kind);
     if (m == null) return;
-    await download([m]);
+    await download([m], mobileData: mobileData);
     while (state.queue.contains(m.id)) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (!ref.mounted) return;
@@ -278,9 +357,14 @@ class Studio extends Notifier<Work> {
 
   /// Troca a pasta dos modelos e leva os arquivos junto.
   Future<void> moveModels(String folder, {void Function(String)? onFile}) async {
-    await lyrics.stop();
-    await downloader.moveTo(Directory(folder), onFile: onFile);
-    await ref.read(settingsProvider.notifier).set('models_dir', folder);
+    if (state.locked || state.downloading) throw const AiError('Espere o trabalho atual terminar.');
+    _set(state.copy(moving: true, progress: const Progress(0, 'Copiando os arquivos'), startedAt: nowMs()));
+    try {
+      await lyrics.stop();
+      await downloader.moveTo(Directory(folder), onFile: onFile, commit: () => ref.read(settingsProvider.notifier).set('models_dir', folder));
+    } finally {
+      _set(state.copy(moving: false));
+    }
   }
 
   Future<void> deleteModel(AiModel m) async {
@@ -322,7 +406,7 @@ class Studio extends Notifier<Work> {
 
     if (asksToImitate(r.instruction)) return say('Não imito a voz de artistas ou de outras pessoas. Posso fazer com voz masculina, feminina ou em dueto. Como prefere?');
     if (r.approved) return generate(id, current);
-    final settings = {if (r.genre != null) ...{'genre': r.genre, 'bpm': null}, if (r.voice != null) 'voice': r.voice, if (r.durationS != null) 'duration_s': r.durationS};
+    final settings = {if (r.genre != null) ...{'genre': r.genre, 'bpm': null}, if (r.voice != null) 'voice': r.voice, if (r.durationS != null) 'duration_s': r.durationS, if (r.sound.wanted.isNotEmpty || r.sound.refused.isNotEmpty) 'sound': mergeSound(current.sound, r.sound)};
     if (r.lyrics.isNotEmpty) {
       final lyrics = cleanLyrics(r.lyrics), base = current.withFields(settings);
       final d = base.withFields({'lyrics': lyrics, 'title': titleFrom(lyrics), 'genre': base.genre.isEmpty ? defaultGenre : base.genre, 'voice': base.voice.isEmpty || base.instrumental ? 'Masculina' : base.voice, 'seed': null});
@@ -330,6 +414,7 @@ class Studio extends Notifier<Work> {
     }
     if (r.onlySettings || (!has && r.voice == noVoice)) {
       final d = current.withFields({...settings, if (!has) ...{'genre': r.genre ?? defaultGenre, 'title': '${r.genre ?? defaultGenre} instrumental', 'lyrics': ''}});
+      if (state.generating != null && ref.read(openProjectProvider) == id && has) return say('Mudei. Vale para a próxima versão.', draft: d);
       return say(has ? 'Mudei. Confira e toque em gerar.' : 'Um instrumental de ${d.genre}. Toque em gerar quando quiser.', draft: d);
     }
     final model = active(ModelKind.lyrics);
@@ -345,7 +430,7 @@ class Studio extends Notifier<Work> {
     try {
       Draft? made;
       for (var attempt = 0; attempt < 2 && made == null; attempt++) {
-        final out = await lyrics.write(device: device, model: downloader.file(model.main), work: paths.fresh('letras'), messages: composeMessages(text, current: revising ? base : null), onText: (t) {
+        final out = await lyrics.write(device: device, model: downloader.file(model.main), work: paths.lasting('letras'), maxTokens: (base.lyrics.length / 2.2 + 700).round().clamp(base.durationS >= 130 ? 1400 : 900, desktop ? 3000 : 1600), messages: composeMessages(text, current: revising ? base : null, seconds: base.durationS), onText: (t) {
           if (t.length - state.partial.length > 12 || t.endsWith('\n')) state = state.copy(partial: t);
         });
         made = parseSong(out, base);
@@ -356,7 +441,8 @@ class Studio extends Notifier<Work> {
       await say('Parei de escrever.');
     } on AiError catch (e) {
       await db.addMessage(id, 'error', e.message);
-    } catch (e) {
+    } catch (e, s) {
+      Log.error('Letra', e, s);
       await db.addMessage(id, 'error', 'Não consegui escrever a letra. Tente de novo.');
     } finally {
       _set(state.copy(composing: () => null, partial: ''));
@@ -391,11 +477,18 @@ class Studio extends Notifier<Work> {
       await db.addMessage(id, 'model', ModelKind.music.name);
       return;
     }
-    if (state.busy) {
-      await db.addMessage(id, 'assistant', 'Já estou criando uma música. Faço uma de cada vez: esta pode ir em seguida.');
+    if (state.locked) {
+      await db.addMessage(id, 'assistant', state.composing != null ? 'Estou escrevendo uma letra agora. Peça de novo quando ela terminar.' : 'Já estou criando uma música. Faço uma de cada vez: esta pode ir em seguida.');
       return;
     }
     _stopAll = false;
+    // Na primeira vez com uma placa de vídeo, confere se ela cria o mesmo som que o processador.
+    if (desktop && (_setting('processing') ?? 'auto') == 'auto' && gpu != null && tested.isEmpty) {
+      try {
+        await testSpeed();
+      } on AiError {/* sem o teste, a criação abaixo ainda tem o processador como saída */}
+      if (_stopAll || !ref.mounted) return;
+    }
     for (var i = 0; i < count && !_stopAll && ref.mounted; i++) {
       await _generateOne(id, d, model, d.fixedSeed == null ? Random().nextInt(1 << 31) : d.fixedSeed! + i, count - i - 1);
     }
@@ -406,11 +499,14 @@ class Studio extends Notifier<Work> {
 
   Future<void> _generateOne(String id, Draft d, AiModel model, int seed, int pending) async {
     final task = GenTask(id: newId(), projectId: id, status: 'generating', request: d.withFields({'seed': seed}), createdAt: nowMs());
+    _creating = d.title;
     _set(state.copy(generating: () => task.id, progress: const Progress(0, 'Preparando'), startedAt: nowMs(), pending: pending));
-    await db.saveTask(task);
-    await db.addMessage(id, 'task', '', taskId: task.id);
-    unawaited(_quiet(() async => Native.askNotifications()));
+    final made = <File>[];
+    var saved = false;
     try {
+      await db.saveTask(task);
+      await db.addMessage(id, 'task', '', taskId: task.id);
+      unawaited(_quiet(() async => Native.askNotifications()));
       await lyrics.stop(); // a memória fica toda para a música
       File? source;
       if (d.edit != null) {
@@ -418,35 +514,116 @@ class Studio extends Notifier<Work> {
         if (s?.file == null || !File(paths.audio(s!.file!)).existsSync()) throw const AiError('A música original foi apagada, então não dá para alterá-la.');
         source = File(paths.audio(s.file!));
       }
-      final plan = d.edit == null ? planner : null, format = desktop ? _setting('format') ?? 'mp3' : 'mp3', key = _speedKey(model);
-      final request = engineRequest(d, model: model.main.name, seed: seed, steps: model.steps, format: format, planner: plan?.main.name ?? '');
-      final file = await music.generate(device: device, models: downloader.dir, work: paths.fresh('musica'), request: request, heavy: model.heavy, source: source, fast: _fast(gpu), onProgress: (p) => _set(state.copy(progress: p)));
-      final took = (nowMs() - state.startedAt) / 1000, secs = durationOf(d), ext = format == 'mp3' ? 'mp3' : 'wav', cover = '${task.id}.png', audio = '${task.id}.$ext';
-      if (desktop || model.quality < 4) await ref.read(settingsProvider.notifier).set(key, (took / _reference(d, model)).toStringAsFixed(3));
-      final png = await renderCover(coverSeed(task.id), size: 800);
-      await File(paths.cover(cover)).writeAsBytes(png);
-      if (ext == 'mp3') {
-        await File(paths.audio(audio)).writeAsBytes(withTags(await file.readAsBytes(), title: d.title, genre: d.genre, lyrics: d.lyrics, coverPng: png));
-      } else {
-        await file.copy(paths.audio(audio));
+      final plan = d.edit == null ? planner : null, format = desktop ? _setting('format') ?? 'mp3' : 'mp3', key = _speedKey(model), polish = (_setting('finish') ?? '1') == '1' && music.canEncode(device);
+      final request = engineRequest(d, model: model.main.name, seed: seed, steps: model.steps, format: polish ? 'wav32' : format, planner: plan?.main.name ?? '');
+      Future<File> create(Device on, {bool fast = false}) {
+        if (_stopAll) throw const Cancelled();
+        return music.generate(device: on, models: downloader.dir, work: paths.fresh('musica'), request: request, heavy: model.heavy, source: source, fast: fast, onProgress: (p) => _set(state.copy(progress: p)));
       }
-      file.deleteSync();
-      await db.insertSong(Song(id: task.id, title: d.title.isEmpty ? 'Minha música' : d.title, projectId: id, taskId: task.id, genre: d.genre, lyrics: d.instrumental ? '' : d.lyrics, durationMs: secs * 1000, model: model.name, params: task.request,
-          file: audio, cover: cover, size: File(paths.audio(audio)).lengthSync(), createdAt: nowMs()));
+
+      var onCard = gpu != null;
+      File file;
+      try {
+        file = await create(device, fast: _fast(gpu));
+      } on AiError catch (e) {
+        // A placa falhou no meio: a música sai pelo processador, e o automático deixa de usar a placa.
+        if (!onCard || (_setting('processing') ?? 'auto') != 'auto' || _stopAll) rethrow;
+        Log.add('A placa ${gpu!.name} falhou (${e.message}). Usando o processador.');
+        await ref.read(settingsProvider.notifier).set('broken', {...broken, gpu!.id}.join(','));
+        await ref.read(settingsProvider.notifier).set('tested', jsonEncode({...tested}..removeWhere((k, _) => k != 'CPU')));
+        await db.addMessage(id, 'assistant', 'A placa de vídeo falhou, então estou criando no processador. Demora mais.');
+        onCard = false;
+        _set(state.copy(progress: const Progress(0, 'Preparando'), startedAt: nowMs()));
+        file = await create(_boot.device.using(threads: device.threads));
+      }
+      final took = (nowMs() - state.startedAt) / 1000;
+      if (d.edit == null && (desktop || model.quality < 4)) await ref.read(settingsProvider.notifier).set(onCard ? key : key.replaceFirst(RegExp(r'^speed_[^_]+_'), 'speed_CPU_'), (took / _reference(d, model)).toStringAsFixed(3));
+      final ext = format == 'mp3' ? 'mp3' : 'wav';
+      var ms = durationOf(d) * 1000;
+      if (polish) {
+        _set(state.copy(progress: const Progress(0.99, 'Dando o acabamento')));
+        final from = file.path, to = '${file.parent.path}${Platform.pathSeparator}pronta.wav', bits = format == 'wav24' ? 24 : 16;
+        final f = await finishInBackground(from, to, bits);
+        if (_stopAll) throw const Cancelled();
+        if (f != null) {
+          ms = f.ms;
+          Log.add('Acabamento: ${f.gainDb.toStringAsFixed(1)} dB, ${f.lufs.toStringAsFixed(1)} LUFS, pico ${f.peakDb.toStringAsFixed(1)} dBTP, ${f.cutMs} ms de silêncio');
+          file.deleteSync();
+          file = File(to);
+        }
+        if (ext == 'mp3') {
+          final mp3 = File('${file.parent.path}${Platform.pathSeparator}pronta.mp3');
+          await music.encode(device, file, mp3, kbps: desktop ? 320 : 192);
+          file = mp3;
+        }
+      }
+      final cover = '${task.id}.png', audio = '${task.id}.$ext', png = await renderCover(coverSeed(task.id), size: 800);
+      made.addAll([File(paths.cover(cover)), File(paths.audio(audio))]);
+      await made.first.writeAsBytes(png);
+      if (ext == 'mp3') {
+        await made.last.writeAsBytes(withTags(await file.readAsBytes(), title: d.title, artist: artist, genre: d.genre, lyrics: d.lyrics, coverPng: png));
+      } else {
+        await file.copy(made.last.path);
+      }
+      if (await db.project(id) == null) throw const Cancelled(); // a conversa foi apagada enquanto a música era criada
+      await db.insertSong(Song(id: task.id, title: d.title.isEmpty ? 'Minha música' : d.title, projectId: id, taskId: task.id, genre: d.genre, lyrics: d.instrumental ? '' : d.lyrics, durationMs: ms, model: model.name, params: task.request,
+          file: audio, cover: cover, size: made.last.lengthSync(), createdAt: nowMs()));
+      saved = true;
       await db.updateTask(task.id, 'completed');
       unawaited(_quiet(() => Native.finished(d.title.isEmpty ? 'Sua música está pronta' : d.title, 'Sua música está pronta para ouvir.')));
     } on Cancelled {
-      await db.updateTask(task.id, 'cancelled');
+      await _closeTask(task.id, 'cancelled');
     } on AiError catch (e) {
       _stopAll = true;
-      await db.updateTask(task.id, 'failed', e.message);
+      await _closeTask(task.id, 'failed', e.message);
       unawaited(_quiet(() => Native.finished('A música não ficou pronta', e.message)));
-    } catch (e) {
+    } catch (e, s) {
       _stopAll = true;
-      await db.updateTask(task.id, 'failed', e is FileSystemException ? 'Não consegui gravar a música. Verifique o espaço livre.' : 'O motor de música não abriu neste $deviceWord.');
+      Log.error('Criação', e, s);
+      await _closeTask(task.id, 'failed', switch (e) {
+        FileSystemException() => 'Não consegui gravar a música. Verifique o espaço livre.',
+        ProcessException() => 'O motor de música não abriu neste $deviceWord.${desktop ? ' O antivírus pode ter bloqueado: veja a quarentena dele ou instale o Sonora de novo.' : ''}',
+        _ => 'A música não ficou pronta. Tente de novo.',
+      });
     } finally {
-      _set(state.copy(generating: () => null));
+      if (!saved) {
+        for (final f in made) {
+          if (f.existsSync()) f.deleteSync();
+        }
+      }
+      if (ref.mounted) _set(state.copy(generating: () => null));
     }
+  }
+
+  Future<void> _closeTask(String id, String status, [String error = '']) async {
+    try {
+      await db.updateTask(id, status, error);
+    } catch (e, s) {
+      Log.error('Banco', e, s);
+    }
+  }
+
+  /// Nome que aparece como artista no arquivo.
+  String get artist => (_setting('artist') ?? '').isEmpty ? 'Sonora' : _setting('artist')!;
+
+  /// Apaga a conversa. Se uma música dela está sendo criada, cancela antes.
+  Future<void> deleteConversation(String id) async {
+    final now = state.generating == null ? null : (await db.tasks()).where((t) => t.id == state.generating).firstOrNull;
+    if (now?.projectId == id) {
+      cancelGeneration();
+      while (ref.mounted && state.generating != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+    if (state.composing == id) {
+      cancelCompose();
+      while (ref.mounted && state.composing != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+    if (!ref.mounted) return;
+    if (ref.read(openProjectProvider) == id) ref.read(openProjectProvider.notifier).open(null);
+    await db.deleteProject(id);
   }
 
   /// Cria outra versão de uma música pronta: refaz um trecho ou muda o estilo. O original não é alterado.
@@ -470,7 +647,7 @@ class Studio extends Notifier<Work> {
   Future<void> testSpeed() async {
     final model = active(ModelKind.music);
     if (model == null) throw const AiError('Baixe um modelo de música antes de testar a velocidade.');
-    if (state.busy || state.composing != null) throw const AiError('Espere a criação atual terminar.');
+    if (state.locked) throw const AiError('Espere a criação atual terminar.');
     final times = <String, double>{}, bad = <String>[], settings = ref.read(settingsProvider.notifier);
     final request = {...engineRequest(const Draft(genre: 'Pop', voice: noVoice), model: model.main.name, seed: 7, steps: model.steps, format: 'wav16'), 'duration': 10};
     Uint8List? truth;
@@ -526,10 +703,12 @@ class Studio extends Notifier<Work> {
   }
 
   // --- músicas ---
-  Future<void> play(Song s) async {
+  /// [queue]: lista de onde a música foi escolhida, para Anterior e Próxima.
+  Future<void> play(Song s, {List<Song> queue = const []}) async {
     final p = ref.read(playerProvider);
     if (p.current?.id == s.id) return p.player.playing ? p.pause() : p.play();
-    await p.playSongs([s]);
+    final i = queue.indexWhere((x) => x.id == s.id);
+    await (i < 0 ? p.playSongs([s]) : p.playSongs(queue, index: i));
   }
 
   String _ext(Song s) => s.file!.split('.').last;

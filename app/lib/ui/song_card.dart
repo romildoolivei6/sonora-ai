@@ -31,7 +31,7 @@ class TaskCard extends ConsumerWidget {
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Icon(t.status == 'failed' ? Icons.error_outline : Icons.block, color: t.status == 'failed' ? context.colors.error : context.colors.onSurfaceVariant), const SizedBox(width: 10), Expanded(child: Text(t.status == 'cancelled' ? 'Geração cancelada' : t.status == 'completed' ? '"$title" foi apagada' : '"$title" não ficou pronta', style: const TextStyle(fontWeight: FontWeight.w600)))]),
       if (t.error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(t.error, style: const TextStyle(height: 1.4))),
-      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: w.busy ? null : () => studio.generate(t.projectId, t.request), child: const Text('Gerar de novo'))),
+      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: w.locked ? null : () => studio.generate(t.projectId, t.request), child: const Text('Gerar de novo'))),
     ]));
   }
 }
@@ -50,8 +50,12 @@ class SongCard extends ConsumerWidget {
   final Song s;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final studio = ref.read(studioProvider.notifier), busy = ref.watch(studioProvider.select((w) => w.busy)), mine = ref.watch(currentSongProvider).value?.id == s.id;
-    return SongPlayer(s, key: Key('musica_${s.id}'), playing: mine && (ref.watch(playingProvider).value ?? false), onPlay: () => guard(context, () => studio.play(s)), actions: [
+    final studio = ref.read(studioProvider.notifier), busy = ref.watch(studioProvider.select((w) => w.locked)), mine = ref.watch(currentSongProvider).value?.id == s.id;
+    return SongPlayer(s, version: versionName(ref.watch(songsProvider).value ?? const [], s), onSeek: (v) => guard(context, () async {
+      // Tocar na onda de uma música parada começa a ouvir daquele ponto.
+      await studio.play(s);
+      await ref.read(playerProvider).seek(Duration(milliseconds: (v * s.durationMs).round()));
+    }), key: Key('musica_${s.id}'), playing: mine && (ref.watch(playingProvider).value ?? false), onPlay: () => guard(context, () => studio.play(s)), actions: [
       PlayerAction('baixar_musica', Icons.download_rounded, 'Baixar', () => saveSong(context, studio, s), main: true),
       PlayerAction('compartilhar', desktop ? Icons.folder_open_rounded : Icons.ios_share_rounded, desktop ? 'Ver na pasta' : 'Compartilhar', () => guard(context, () => studio.share(s))),
       if (s.projectId.isNotEmpty && ref.watch(openProjectProvider) == s.projectId) PlayerAction('outra_versao', Icons.refresh_rounded, 'Outra versão', busy ? null : () => studio.generate(s.projectId, s.params)),

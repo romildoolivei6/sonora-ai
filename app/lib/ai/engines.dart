@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../core/platform.dart';
+import '../services/log.dart';
 import '../services/native.dart';
 import 'models.dart';
 
@@ -97,7 +98,9 @@ class MusicEngine {
 
   Future<void> _run(String exe, List<String> args, Device device, Directory work, Map<String, String> env, ProgressReader reader, void Function(Progress) onProgress) async {
     final tail = <String>[];
+    if (_cancelled) throw const Cancelled();
     final p = _p = await _open(exe, args, work, env);
+    if (_cancelled) p.kill(ProcessSignal.sigkill); // cancelou enquanto o motor abria
     try {
       unawaited(p.stdout.drain<void>());
       await for (final line in p.stderr.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
@@ -110,7 +113,8 @@ class MusicEngine {
       if (_cancelled) throw const Cancelled();
       if (code != 0) {
         final e = explainExit(code, tail, gpu: device.gpu != null);
-        lastLog = '$e\n\n${tail.join('\n')}';
+        lastLog = '$e\n\n${Log.engineLines(tail)}';
+        Log.add('Motor de música, código $code, ${device.gpu?.name ?? 'processador'}: $lastLog');
         throw AiError(e);
       }
     } finally {
@@ -120,6 +124,24 @@ class MusicEngine {
 
   /// Últimas linhas do motor quando algo deu errado, para o diagnóstico.
   static String lastLog = '';
+
+  /// O conversor de MP3 veio com os motores?
+  bool canEncode(Device d) => File(_exe(d, 'mp3', 'musica', 'mp3-codec')).existsSync();
+
+  /// Converte um WAV em MP3. Não mexe no volume.
+  Future<void> encode(Device d, File wav, File mp3, {required int kbps}) async {
+    if (_cancelled) throw const Cancelled();
+    final p = _p = await _open(_exe(d, 'mp3', 'musica', 'mp3-codec'), ['-i', wav.path, '-o', mp3.path, '-b', '$kbps'], wav.parent, const {});
+    try {
+      unawaited(p.stdout.drain<void>());
+      unawaited(p.stderr.drain<void>());
+      final code = await p.exitCode;
+      if (_cancelled) throw const Cancelled();
+      if (code != 0 || !mp3.existsSync() || mp3.lengthSync() < 1000) throw AiError('Não consegui converter a música para MP3 (código $code).');
+    } finally {
+      _p = null;
+    }
+  }
 
   void cancel() {
     _cancelled = true;
@@ -222,11 +244,12 @@ class LyricEngine {
     final code = exit ?? -9;
     await stop();
     if (_cancelled) throw const Cancelled();
-    MusicEngine.lastLog = tail.join('\n');
+    MusicEngine.lastLog = Log.engineLines(tail);
+    Log.add('Motor de letras, código $code: ${MusicEngine.lastLog}');
     throw AiError(explainExit(code, tail, gpu: d.gpu != null));
   }
 
-  Future<String> write({required Device device, required File model, required Directory work, required List<Map<String, String>> messages, void Function(String)? onText}) async {
+  Future<String> write({required Device device, required File model, required Directory work, required List<Map<String, String>> messages, int maxTokens = 900, void Function(String)? onText}) async {
     _cancelled = false;
     _rest?.cancel();
     await _start(device, model, work);
@@ -236,12 +259,13 @@ class LyricEngine {
       q.headers
         ..contentType = ContentType.json
         ..set('Authorization', 'Bearer $_key');
-      q.write(jsonEncode({'messages': messages, 'stream': true, 'max_tokens': 900, 'temperature': 0.8, 'top_p': 0.95, 'repeat_penalty': 1.05, 'chat_template_kwargs': {'enable_thinking': false}}));
+      q.write(jsonEncode({'messages': messages, 'stream': true, 'max_tokens': maxTokens, 'temperature': 0.8, 'top_p': 0.95, 'repeat_penalty': 1.05, 'chat_template_kwargs': {'enable_thinking': false}}));
       final res = await q.close();
       if (res.statusCode != 200) throw const AiError('O modelo de letras não respondeu. Tente de novo.');
       await for (final line in res.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
         if (!line.startsWith('data: ') || line == 'data: [DONE]') continue;
         final choices = (jsonDecode(line.substring(6)) as Map)['choices'] as List?;
+        if (choices != null && choices.isNotEmpty && (choices.first as Map)['finish_reason'] == 'length') throw const AiError('A letra ficou longa demais para este modelo e seria cortada no fim. A anterior continua valendo: peça uma mudança menor ou edite direto.');
         final piece = choices == null || choices.isEmpty ? null : ((choices.first as Map)['delta'] as Map?)?['content'];
         if (piece is String) {
           out.write(piece);

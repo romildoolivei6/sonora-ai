@@ -20,6 +20,8 @@ ThemeData sonoraTheme(Brightness brightness) {
   final text = dark ? const Color(0xFFF5F5F7) : const Color(0xFF15131F);
   final muted = dark ? const Color(0xFF9CA3AF) : const Color(0xFF565B6B);
   final line = dark ? const Color(0xFF2A2A37) : const Color(0xFFE2E4EC);
+  // Campos e escolhas precisam de um contorno que se veja; cartões ficam com a linha suave.
+  final edge = dark ? const Color(0xFF686C7C) : const Color(0xFF8A8FA0);
 
   final scheme = ColorScheme(
     brightness: brightness, primary: primary, onPrimary: onAccent,
@@ -43,21 +45,21 @@ ThemeData sonoraTheme(Brightness brightness) {
         systemOverlayStyle: SystemUiOverlayStyle(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent, systemNavigationBarContrastEnforced: false,
             statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark)),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: fill, minimumSize: const Size(64, 52), shape: round, textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w600))),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52), shape: round, foregroundColor: text, side: BorderSide(color: line, width: 1.5),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52), shape: round, foregroundColor: text, side: BorderSide(color: edge, width: 1.2),
         textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w600))),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: scheme.onPrimaryContainer, minimumSize: const Size(48, 48), textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 15, fontWeight: FontWeight.w600))),
     inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: surface, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), hintStyle: TextStyle(color: muted),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: line)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: edge)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: edge)),
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: primary, width: 2))),
-    segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(minimumSize: const WidgetStatePropertyAll(Size(48, 48)), side: WidgetStatePropertyAll(BorderSide(color: line)), shape: const WidgetStatePropertyAll(round),
+    segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(minimumSize: const WidgetStatePropertyAll(Size(48, 48)), side: WidgetStatePropertyAll(BorderSide(color: edge)), shape: const WidgetStatePropertyAll(round),
         backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? pill : surface), foregroundColor: WidgetStatePropertyAll(text))),
-    chipTheme: ChipThemeData(backgroundColor: surface, selectedColor: scheme.primaryContainer, side: BorderSide(color: line), showCheckmark: false, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+    chipTheme: ChipThemeData(backgroundColor: surface, selectedColor: scheme.primaryContainer, side: BorderSide(color: edge), showCheckmark: false, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))), labelStyle: TextStyle(fontFamily: 'Figtree', fontSize: 14, fontWeight: FontWeight.w500, color: text)),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, showDragHandle: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24)))),
     dialogTheme: DialogThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))), titleTextStyle: title(19)),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: round),
-    listTileTheme: ListTileThemeData(iconColor: muted, contentPadding: const EdgeInsets.symmetric(horizontal: 16), titleTextStyle: TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w500, color: text),
+    listTileTheme: ListTileThemeData(selectedColor: dark ? const Color(0xFFA78BFA) : primary, iconColor: muted, contentPadding: const EdgeInsets.symmetric(horizontal: 16), titleTextStyle: TextStyle(fontFamily: 'Figtree', fontSize: 16, fontWeight: FontWeight.w500, color: text),
         subtitleTextStyle: TextStyle(fontFamily: 'Figtree', fontSize: 13.5, color: muted, height: 1.35)),
     dividerTheme: DividerThemeData(color: line, space: 1),
     sliderTheme: SliderThemeData(activeTrackColor: primary, thumbColor: primary, inactiveTrackColor: scheme.surfaceContainerHighest),

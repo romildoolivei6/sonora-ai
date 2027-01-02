@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0
+
+- Corrigido no Windows: pedir outra mudança na letra logo em seguida podia falhar
+- "Isso ficou ruim" e frases parecidas não iniciam mais a criação da música
+- Os instrumentos, o clima e o andamento que você descreve agora chegam à música, e aparecem em "Som"
+- Acabamento automático: volume no nível das plataformas, picos sob controle e sem silêncio sobrando no fim
+- Músicas completas ganham introdução e encerramento
+- No celular, player compacto em todas as telas, player em tela cheia com a letra, e a música continua sendo criada se você sair do aplicativo
+- Downloads mostram o tempo que falta, continuam depois de fechar e perguntam antes de usar os dados móveis
+- A letra editada é salva ao voltar, com a opção de desfazer
+- A placa de vídeo é conferida antes do primeiro uso; se falhar, a música sai pelo processador
+- O aplicativo abre mesmo com o disco dos modelos desligado e explica qualquer problema na abertura
+- Novos estilos: Metal, Blues, Reggaeton e Arrocha. Ajuda e diagnóstico em Sobre
+
 ## 2.2.0
 
 - Player redesenhado no celular e no computador: capa com acabamento de encarte, luz na cor da capa, botão de ouvir fora da imagem e ações com ícone e nome

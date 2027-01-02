@@ -78,7 +78,16 @@ espera "Começar" && ok "release reconhece os modelos já baixados" || falha "re
 toca "Começar"; espera "Que música vamos fazer" && ok "release abre na conversa" || falha "release abre na conversa"
 toca "Menu"; toca "Conversas"; toca "Conversa antiga"; espera "Gerar música" && ok "conversa da versão 1.0.0 mantida" || falha "conversa da versão 1.0.0 mantida"
 adb exec-out screencap -p > build/telas/22-release.png
-toca "Gerar música"; ini=$(date +%s)
+toca "Gerar música"; ini=$(date +%s); sleep 12
+# Voltar e depois tirar dos recentes: a música precisa continuar sendo criada
+adb shell input keyevent BACK; sleep 3
+adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" | grep -q $P && falha "voltar minimiza" || ok "voltar minimiza"
+adb shell input keyevent APP_SWITCH; sleep 4; adb exec-out screencap -p > build/telas/22b-recentes.png; adb shell input swipe 540 1200 540 60 180; sleep 6
+adb shell dumpsys activity recents | grep -q "Recent #0.*$P" && echo "ainda nos recentes"
+if adb shell ps -A -o ARGS | grep -q libace; then ok "a criação continua fora dos recentes"; else falha "a criação continua fora dos recentes"; adb logcat -d | grep -E "flutter|AudioService|ActivityManager.*$P|DEBUG" | tail -30; fi
+for _ in $(seq 120); do adb shell ps -A -o ARGS | grep -q libace || break; sleep 5; done; sleep 8
+adb shell dumpsys notification --noredact | grep -q "pronta para ouvir" && ok "aviso de música pronta" || falha "aviso de música pronta"
+adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 3; adb exec-out screencap -p > build/telas/22c-de-volta.png
 if espera "Compartilhar" 1200; then ok "release cria música de 20 s em $(( $(date +%s) - ini )) s"; else falha "release cria música"; adb logcat -d | grep -E "flutter|AndroidRuntime|DEBUG|lowmemory" | tail -40; fi
 adb exec-out screencap -p > build/telas/23-release-pronta.png
 toca "Baixar"; sleep 3; adb pull /sdcard/Download /tmp/b2 > /dev/null 2>&1; n=$(find /tmp/b2 -name 'Conversa antiga*.mp3' | head -1); [ -n "$n" ] && cp "$n" build/telas/musica-release.mp3 && ok "release salva em Downloads" || falha "release salva em Downloads"

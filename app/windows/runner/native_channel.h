@@ -17,6 +17,9 @@ class NativeChannel {
 
   void ClearNotice();
 
+  // Há uma criação ou um download em andamento. Pergunta antes de fechar.
+  bool MayClose() const;
+
   // Trabalho feito em outra linha de execução: a resposta volta à janela por esta mensagem.
   static constexpr UINT kAnswer = WM_APP + 41;
   static void Answer(LPARAM work, bool alive);
@@ -32,6 +35,7 @@ class NativeChannel {
   HWND window_;
   HANDLE job_ = nullptr;
   bool notice_ = false;
+  bool working_ = false;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 };
 

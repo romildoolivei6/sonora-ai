@@ -4,10 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../ai/engines.dart';
 import '../../ai/models.dart';
 import '../../core/util.dart';
 import '../../data/state.dart';
+import '../../services/log.dart';
 import '../../services/native.dart';
 import '../pages.dart';
 import '../panel_state.dart';
@@ -26,7 +26,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
 
   Future<void> _moveModels(Studio studio) async {
     final w = ref.read(studioProvider);
-    if (w.busy || w.downloading || w.composing != null) return context.toast('Espere o trabalho atual terminar.');
+    if (w.locked || w.downloading) return context.toast('Espere o trabalho atual terminar.');
     final to = await Native.pickFolder('Pasta para os modelos de IA');
     if (to == null || !mounted) return;
     setState(() => _moving = 'Movendo os modelos...');
@@ -39,7 +39,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     await Clipboard.setData(ClipboardData(text: [
       'Sonora AI ${b.version}', Platform.operatingSystemVersion, 'Processador: ${d.cpu}, ${d.threads} núcleos em uso, nível ${d.level}', 'Memória: ${d.ramMb} MB',
       'Placas: ${(studio.gpus ?? const <Gpu>[]).map((g) => '${g.id} ${g.name} ${g.vramMb} MB').join('; ')}', 'Em uso: ${d.gpu?.name ?? 'processador'} (${s['processing'] ?? 'auto'})',
-      'Testes: ${s['tested'] ?? 'nenhum'}; com falha: ${studio.broken.join(', ')}; modo rápido: ${[for (final g in studio.gpus ?? const <Gpu>[]) if (s['fast_${g.id}'] == '1') g.id].join(', ')}', 'Modelos: ${[for (final k in ModelKind.values) studio.active(k)?.name ?? '-'].join(', ')}', if (MusicEngine.lastLog.isNotEmpty) '\nÚltimo erro do motor:\n${MusicEngine.lastLog}',
+      'Testes: ${s['tested'] ?? 'nenhum'}; com falha: ${studio.broken.join(', ')}; modo rápido: ${[for (final g in studio.gpus ?? const <Gpu>[]) if (s['fast_${g.id}'] == '1') g.id].join(', ')}', 'Modelos: ${[for (final k in ModelKind.values) studio.active(k)?.name ?? '-'].join(', ')}', '\nRegistro:\n${Log.tail()}',
     ].join('\n')));
     if (mounted) context.toast('Diagnóstico copiado. Ele não inclui letras nem conversas.');
   }
@@ -79,7 +79,9 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         Row(children: [
           Expanded(child: DropdownButtonFormField<String>(key: const Key('formato'), initialValue: s['format'] ?? 'mp3', decoration: const InputDecoration(labelText: 'Formato do arquivo'), items: const [DropdownMenuItem(value: 'mp3', child: Text('MP3, 320 kbps')), DropdownMenuItem(value: 'wav16', child: Text('WAV, 16 bits')), DropdownMenuItem(value: 'wav24', child: Text('WAV, 24 bits'))], onChanged: (v) => save.set('format', v!))), const SizedBox(width: 14),
           Expanded(child: DropdownButtonFormField<int>(initialValue: studio.versions, decoration: const InputDecoration(labelText: 'Versões de cada vez'), items: [for (var i = 1; i <= 4; i++) DropdownMenuItem(value: i, child: Text('$i'))], onChanged: (v) => save.set('versions', '$v'))),
-        ]), const SizedBox(height: 8),
+        ]), const SizedBox(height: 12),
+        _Artist(value: s['artist'] ?? '', onDone: (v) => save.set('artist', v)), const SizedBox(height: 4),
+        SwitchListTile(key: const Key('acabamento'), contentPadding: EdgeInsets.zero, title: const Text('Acabamento automático'), subtitle: const Text('Deixa o volume no nível das plataformas (-14 LUFS), segura os picos e limpa o silêncio do começo e do fim.'), value: (s['finish'] ?? '1') == '1', onChanged: (v) => save.set('finish', v ? '1' : '0')), const SizedBox(height: 8),
         Text('Duração, andamento, tom e qualidade são de cada música e ficam no painel ao lado da conversa.', style: muted),
       ]),
       part('Modelos de IA', [
@@ -116,4 +118,24 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       part('Sobre', const [AboutContent()]),
     ])))]);
   }
+}
+
+class _Artist extends StatefulWidget {
+  const _Artist({required this.value, required this.onDone});
+  final String value;
+  final ValueChanged<String> onDone;
+  @override
+  State<_Artist> createState() => _ArtistState();
+}
+
+class _ArtistState extends State<_Artist> {
+  late final _c = TextEditingController(text: widget.value);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(key: const Key('artista'), controller: _c, maxLength: 60, decoration: const InputDecoration(labelText: 'Nome do artista no arquivo', hintText: 'Sonora', counterText: ''), onChanged: (v) => widget.onDone(v.trim()));
 }

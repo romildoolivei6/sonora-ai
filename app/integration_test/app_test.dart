@@ -66,12 +66,17 @@ void main() {
     debugPrint('SONORA_DADO aparelho: ${d.name}, ${d.ramMb} MB, ${d.threads} núcleos, nível ${d.level}');
     final clock = Stopwatch()..start();
     await tap('baixar');
+    await wait(1200);
+    if (find.text('Baixar assim mesmo').evaluate().isNotEmpty) await t.tap(find.text('Baixar assim mesmo')); // emulador com rede medida
     await until(() => ref.read(studioProvider).got.values.any((n) => n > 60 << 20), 'download começar', s: 180);
     await shot('02-baixando');
     await t.tap(find.text('Pausar'));
     await until(() => !ref.read(studioProvider).downloading, 'pausa');
     expect(studio.paths.models.listSync().any((f) => f.path.endsWith('.parcial')), isTrue);
-    await tap('baixar');
+    await tap('continuar');
+    await wait(1200);
+    if (find.text('Baixar assim mesmo').evaluate().isNotEmpty) await t.tap(find.text('Baixar assim mesmo'));
+    await wait();
     await tap('entrar');
     await shot('03-conversa-vazia');
     await until(() => !ref.read(studioProvider).downloading, 'download terminar', s: 2400);
@@ -134,7 +139,7 @@ void main() {
     await wait(2500);
     final player = ref.read(playerProvider).player;
     expect(player.position.inMilliseconds, greaterThan(500), reason: 'o áudio precisa andar');
-    expect((player.duration!.inMilliseconds - song.durationMs).abs(), lessThan(1500));
+    expect((player.duration!.inMilliseconds - song.durationMs).abs(), lessThan(400), reason: 'a duração mostrada precisa ser a do arquivo');
     await shot('09-tocando');
     await tap('tocar');
     expect(player.playing, isFalse);

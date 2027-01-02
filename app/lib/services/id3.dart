@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Etiquetas ID3v2.3 no começo do MP3: título, artista, estilo, letra e capa.
-Uint8List withTags(List<int> mp3, {required String title, String genre = '', String lyrics = '', List<int>? coverPng}) {
+Uint8List withTags(List<int> mp3, {required String title, String artist = 'Sonora', String genre = '', String lyrics = '', List<int>? coverPng}) {
   List<int> utf16(String s) => [0xFF, 0xFE, for (final u in s.codeUnits) ...[u & 0xFF, u >> 8]];
   final body = BytesBuilder();
   void frame(String id, List<int> data) {
@@ -12,7 +12,7 @@ Uint8List withTags(List<int> mp3, {required String title, String genre = '', Str
 
   void text(String id, String v) => v.isEmpty ? null : frame(id, [1, ...utf16(v)]);
   text('TIT2', title);
-  text('TPE1', 'Sonora AI');
+  text('TPE1', artist);
   text('TCON', genre);
   frame('COMM', [1, ...ascii.encode('por'), ...utf16(''), 0, 0, ...utf16('Criada com inteligência artificial no Sonora AI')]);
   if (lyrics.isNotEmpty) frame('USLT', [1, ...ascii.encode('por'), ...utf16(''), 0, 0, ...utf16(lyrics)]);

@@ -128,6 +128,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: /tmp/tudo }
       - run: |
-          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao-windows && cp /tmp/tudo/windows/* . && cp -r /tmp/tudo/telas-windows . 2>/dev/null || true
+          mkdir /tmp/r && cd /tmp/r && git init -q -b compilacao-windows && { ${{ needs.windows.result == 'success' }} && cp /tmp/tudo/windows/* . || echo 'Reprovado nos testes: só as telas' > REPROVADO.txt; } && cp -r /tmp/tudo/telas-windows . 2>/dev/null || true
           echo "${{ github.sha }}" > commit.txt; ls -la; git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Compilação para Windows de ${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" compilacao-windows

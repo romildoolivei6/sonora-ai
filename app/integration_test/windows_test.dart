@@ -91,7 +91,16 @@ void main() {
     expect(d.lyrics, isNotEmpty, reason: seen());
     say('letra em ${clock.elapsed.inSeconds} s: ${d.title}');
     await shot('04-letra');
-    await tap(find.text('Letra'));
+    // Mudanças seguidas, com o motor de letras ainda aberto: no Windows isto já falhou
+    for (final ask in ['muda o refrão para falar da praia', 'deixa o primeiro verso mais engraçado']) {
+      await send(ask);
+      await until(() => ref.read(studioProvider).composing == null, 'mudança na letra', s: 600);
+      final last = (await studio.db.messages(id)).last;
+      expect(last.role, 'assistant', reason: last.content);
+    }
+    say('três letras seguidas sem erro');
+    ref.read(panelProvider.notifier).show(1);
+    await wait();
     await shot('05-painel-letra');
     await tap(find.text('Ajustes'));
 
@@ -125,7 +134,7 @@ void main() {
     await wait(3000);
     final player = ref.read(playerProvider).player;
     expect(player.position.inMilliseconds, greaterThan(800), reason: 'o áudio precisa andar');
-    expect((player.duration!.inMilliseconds - first.durationMs).abs(), lessThan(1500));
+    expect((player.duration!.inMilliseconds - first.durationMs).abs(), lessThan(400), reason: 'a duração mostrada precisa ser a do arquivo');
     await shot('08-tocando');
     await ref.read(playerProvider).pause();
     final folder = '${studio.paths.cache}\\Canções';
